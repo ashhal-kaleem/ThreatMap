@@ -1,6 +1,8 @@
 import { useState, useRef } from 'react';
+import { DEFAULT_MAX_UPLOAD_MB } from '../config';
+import { apiFetch } from '../lib/api';
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+const BYTES_PER_MB = 1024 * 1024;
 
 const PIPELINE_STEPS = [
   'PDF Upload & Integrity Check',
@@ -11,7 +13,12 @@ const PIPELINE_STEPS = [
   'Finalization & Complete',
 ];
 
-export default function AnalyzeModal({ isOpen, onClose, onUploadComplete }) {
+export default function AnalyzeModal({
+  isOpen,
+  onClose,
+  onUploadComplete,
+  maxUploadMb = DEFAULT_MAX_UPLOAD_MB,
+}) {
   const [dragActive, setDragActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -27,8 +34,8 @@ export default function AnalyzeModal({ isOpen, onClose, onUploadComplete }) {
       setErrorMessage('Invalid file type: ThreatMap accepts native text-based PDF reports only.');
       return false;
     }
-    if (file.size > MAX_FILE_SIZE) {
-      setErrorMessage(`File exceeds 50MB limit (${(file.size / (1024 * 1024)).toFixed(1)}MB).`);
+    if (file.size > maxUploadMb * BYTES_PER_MB) {
+      setErrorMessage(`File exceeds ${maxUploadMb}MB limit (${(file.size / BYTES_PER_MB).toFixed(1)}MB).`);
       return false;
     }
     if (file.size === 0) {
@@ -51,20 +58,23 @@ export default function AnalyzeModal({ isOpen, onClose, onUploadComplete }) {
     formData.append('file', file);
 
     try {
-      const response = await fetch('/reports/upload', {
+      const data = await apiFetch('/reports/upload', {
         method: 'POST',
         body: formData,
       });
 
-      if (!response.ok) {
-        const errPayload = await response.json().catch(() => ({}));
-        throw new Error(errPayload.detail || `Upload failed with status code ${response.status}`);
+      // The backend returns 201 even when extraction fails; surface that as an error
+      if (data.status === 'failed') {
+        const statusInfo = await apiFetch(`/reports/${data.report_id}/status`).catch(() => null);
+        throw new Error(
+          (statusInfo && statusInfo.error_msg) ||
+            'The PDF was uploaded but text extraction failed. It may be scanned, encrypted, or corrupted.',
+        );
       }
 
-      const data = await response.json();
       setCurrentStepIndex(PIPELINE_STEPS.length - 1);
       setIsProcessing(false);
-      onUploadComplete?.(data.report_id, file.name);
+      await onUploadComplete?.(data.report_id, file.name);
       onClose();
     } catch (err) {
       setIsProcessing(false);
@@ -73,6 +83,8 @@ export default function AnalyzeModal({ isOpen, onClose, onUploadComplete }) {
           ? 'Backend unavailable: The FastAPI extraction service is offline. Please start the backend service on port 8000.'
           : (err.message || 'Analysis pipeline failed.')
       );
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -146,7 +158,7 @@ export default function AnalyzeModal({ isOpen, onClose, onUploadComplete }) {
 
               <h4 className="dropzone-title">Drop PDF report here or click to browse</h4>
               <p className="dropzone-subtitle">
-                Native text-based PDFs only · Maximum 50MB · Subprocess PyMuPDF extraction
+                Native text-based PDFs only · Maximum {maxUploadMb}MB · Subprocess PyMuPDF extraction
               </p>
 
               <button

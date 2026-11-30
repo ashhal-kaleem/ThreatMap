@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import IndicatorInspector from './IndicatorInspector';
+import { downloadFile, toCSV } from '../lib/iocs';
 
 export default function IndicatorsView({
   indicators = [],
@@ -71,6 +72,8 @@ export default function IndicatorsView({
       if (!exists) {
         setSelectedIndicatorId(filteredList[0].id);
       }
+    } else if (selectedIndicatorId !== null) {
+      setSelectedIndicatorId(null);
     }
   }, [filteredList, selectedIndicatorId]);
 
@@ -105,31 +108,31 @@ export default function IndicatorsView({
     }
   };
 
-  const handleCopyFiltered = () => {
+  const handleCopyFiltered = async () => {
     const text = filteredList.map((item) => `${item.type.toUpperCase()}\t${item.value}`).join('\n');
-    navigator.clipboard.writeText(text);
-    setCopiedAll(true);
-    setTimeout(() => setCopiedAll(false), 2000);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedAll(true);
+        setTimeout(() => setCopiedAll(false), 2000);
+      }
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
   const handleDownloadFiltered = () => {
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      ['Type,Value,Pages,Hits,Refanged,AsWritten']
-        .concat(
-          filteredList.map(
-            (i) =>
-              `"${i.type}","${i.value}","${i.pages || i.sourcePage}","${i.hits || 1}","${i.refanged ? 'true' : 'false'}","${i.asWritten || i.value}"`
-          )
-        )
-        .join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `threatmap_filtered_iocs_${activeFilter}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const rows = filteredList.map((i) => ({
+      type: i.type,
+      value: i.value,
+      source_page: i.pages || i.sourcePage,
+      evidence: i.evidence || i.sourceLines?.[0]?.text || '',
+    }));
+    downloadFile(
+      `threatmap_filtered_iocs_${activeFilter}.csv`,
+      toCSV(rows),
+      'text/csv;charset=utf-8',
+    );
   };
 
   const getTypeDotClass = (type) => `dot-${(type || '').toLowerCase()}`;
@@ -311,7 +314,7 @@ export default function IndicatorsView({
                       </td>
                       <td className="col-pages">
                         <span className="pages-text">
-                          {ioc.pages || ioc.sourcePage || '3'}
+                          {ioc.pages || ioc.sourcePage || '—'}
                         </span>
                       </td>
                       <td className="col-hits">

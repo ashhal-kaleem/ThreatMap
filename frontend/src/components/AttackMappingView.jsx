@@ -46,6 +46,12 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
       </div>
 
       <div className="mapping-cards-container">
+        {mappings.length === 0 && abstentions.length === 0 && (
+          <div className="empty-state">
+            <p>No ATT&CK mappings available yet for this report.</p>
+          </div>
+        )}
+
         {/* Semantic Technique Mappings */}
         {mappings.map((item) => {
           const isExpanded = expandedMitigations[item.techniqueId];

@@ -9,6 +9,10 @@ import SettingsView from './components/SettingsView';
 import AnalyzeModal from './components/AnalyzeModal';
 import CommandPalette from './components/CommandPalette';
 import { INITIAL_REPORTS } from './data/reportsData';
+import { DEFAULT_MAX_UPLOAD_MB } from './config';
+import { apiFetch } from './lib/api';
+import { defang, downloadFile, toCSV } from './lib/iocs';
+import { reportFromListItem, reportFromResults } from './lib/reportMapper';
 
 export default function App() {
   // Start empty — populated from the live backend on mount.
@@ -21,6 +25,7 @@ export default function App() {
   const [isAnalyzeOpen, setIsAnalyzeOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [backendOnline, setBackendOnline] = useState(null);
+  const [maxUploadMb, setMaxUploadMb] = useState(DEFAULT_MAX_UPLOAD_MB);
   const [pdfNotice, setPdfNotice] = useState(null);
 
   const handleOpenPdfPage = (pageNum) => {
@@ -28,65 +33,61 @@ export default function App() {
     setTimeout(() => { setPdfNotice(null); }, 4500);
   };
 
-  const calculatePercentages = (summary) => {
-    const total = Object.values(summary).reduce((a, b) => a + b, 0) || 1;
-    const p = {};
-    for (const [k, v] of Object.entries(summary)) {
-      p[k] = Math.round((v / total) * 100);
+  const loadReportResults = async (id) => {
+    try {
+      const data = await apiFetch(`/reports/${id}/results`);
+      const hydrated = reportFromResults(data);
+      setReports((prev) => prev.map((r) => (r.id === id ? hydrated : r)));
+    } catch (err) {
+      console.error('Failed to load report results from backend:', err);
     }
-    return p;
   };
 
-  // On mount: health-check the backend, then load real reports.
+  // On mount: health-check the backend, then load real reports and hydrate the first one.
   // If backend is unreachable, fall back to demo data so the UI isn't blank.
   useEffect(() => {
-    fetch('/health')
-      .then((res) => res.json())
-      .then(() => {
+    let cancelled = false;
+
+    async function init() {
+      try {
+        const health = await apiFetch('/health');
+        if (cancelled) return;
         setBackendOnline(true);
-        fetch('/reports')
-          .then((res) => res.json())
-          .then((backendReports) => {
-            if (Array.isArray(backendReports) && backendReports.length > 0) {
-              const liveReports = backendReports.map((br) => ({
-                id: br.id,
-                isDemo: false,
-                title: br.file_name.replace(/^[0-9a-f]{12}_/, ''),
-                shortTitle: br.file_name.replace(/^[0-9a-f]{12}_/, '').slice(0, 22) + '...',
-                pageCount: br.page_count || 1,
-                indicatorCount: br.ioc_count || 0,
-                refangedCount: 0,
-                analyzedAt:
-                  new Date(br.created_at).toLocaleDateString('en-US', {
-                    month: 'short', day: 'numeric', year: 'numeric',
-                  }) +
-                  ' - ' +
-                  new Date(br.created_at).toLocaleTimeString([], {
-                    hour: '2-digit', minute: '2-digit',
-                  }),
-                analysisDuration: 'Local DB',
-                sha256Short: br.id.slice(0, 8) + '..' + br.id.slice(-8),
-                counts: { ipv4: 0, domain: 0, url: 0, md5: 0, sha1: 0, sha256: 0, cve: 0 },
-                percentages: { ipv4: 0, domain: 0, url: 0, md5: 0, sha1: 0, sha256: 0, cve: 0 },
-                indicators: [],
-                attackMappings: [],
-                abstentions: [],
-                aiAnalysis: null,
-                needsResultsFetch: true,
-              }));
-              setReports(liveReports);
-              setActiveReportId(liveReports[0].id);
+        if (health?.max_upload_mb) {
+          setMaxUploadMb(Number(health.max_upload_mb));
+        }
+
+        const backendReports = await apiFetch('/reports');
+        if (cancelled) return;
+
+        if (Array.isArray(backendReports) && backendReports.length > 0) {
+          const liveReports = backendReports.map(reportFromListItem);
+          setReports(liveReports);
+          setActiveReportId(liveReports[0].id);
+
+          try {
+            const firstResults = await apiFetch(`/reports/${liveReports[0].id}/results`);
+            if (!cancelled) {
+              const hydrated = reportFromResults(firstResults);
+              setReports((prev) => prev.map((r) => (r.id === hydrated.id ? hydrated : r)));
             }
-            // Backend online but no reports yet — stay empty, let user upload.
-          })
-          .catch((err) => console.warn('Could not fetch backend reports list:', err));
-      })
-      .catch(() => {
+          } catch (err) {
+            console.warn('Could not load initial report results:', err);
+          }
+        }
+      } catch {
+        if (cancelled) return;
         // Backend offline — show demo data so the UI is not empty.
         setBackendOnline(false);
         setReports(INITIAL_REPORTS);
         setActiveReportId(INITIAL_REPORTS[0].id);
-      });
+      }
+    }
+
+    init();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Ctrl+K — command palette
@@ -107,141 +108,63 @@ export default function App() {
     setActiveReportId(id);
     setActiveView('reports');
     const target = reports.find((r) => r.id === id);
-    if (target && target.needsResultsFetch && target.indicators.length === 0) {
-      try {
-        const res = await fetch(`/reports/${id}/results`);
-        if (res.ok) {
-          const data = await res.json();
-          const summary = data.ioc_summary || {};
-          const counts = {
-            ipv4: summary.ipv4 || 0, domain: summary.domain || 0,
-            url: summary.url || 0, md5: summary.md5 || 0,
-            sha1: summary.sha1 || 0, sha256: summary.sha256 || 0, cve: summary.cve || 0,
-          };
-          setReports((prev) =>
-            prev.map((r) => {
-              if (r.id !== id) return r;
-              return {
-                ...r,
-                needsResultsFetch: false,
-                pageCount: data.page_count || r.pageCount,
-                indicatorCount: data.iocs ? data.iocs.length : r.indicatorCount,
-                counts,
-                percentages: calculatePercentages(counts),
-                indicators: (data.iocs || []).map((ioc, idx) => ({
-                  id: `ioc-live-${idx}`,
-                  type: ioc.type, value: ioc.value,
-                  pages: String(ioc.source_page || 1), hits: 1, refanged: false,
-                  asWritten: ioc.value, normalization: 'Deterministic regex match',
-                  foundOn: `Page ${ioc.source_page || 1}`, method: 'Deterministic regex',
-                  sourcePage: ioc.source_page || 1,
-                  sourceLines: [{ lineNum: 1, text: ioc.evidence || ioc.value, isHighlighted: true }],
-                  alsoOnPage: [],
-                })),
-              };
-            })
-          );
-        }
-      } catch (err) {
-        console.error('Failed to load report results from backend:', err);
-      }
+    if (target && target.needsResultsFetch) {
+      await loadReportResults(id);
     }
   };
 
-  const handleUploadComplete = async (reportId, filename) => {
+  const handleUploadComplete = async (reportId) => {
     try {
-      const res = await fetch(`/reports/${reportId}/results`);
-      if (res.ok) {
-        const data = await res.json();
-        const summary = data.ioc_summary || {};
-        const counts = {
-          ipv4: summary.ipv4 || 0, domain: summary.domain || 0,
-          url: summary.url || 0, md5: summary.md5 || 0,
-          sha1: summary.sha1 || 0, sha256: summary.sha256 || 0, cve: summary.cve || 0,
-        };
-        const newReport = {
-          id: data.report_id, isDemo: false,
-          title: filename || data.file_name,
-          shortTitle: (filename || data.file_name).slice(0, 22) + '...',
-          pageCount: data.page_count || 1,
-          indicatorCount: data.iocs ? data.iocs.length : 0,
-          refangedCount: 0,
-          analyzedAt:
-            new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
-            ' - ' +
-            new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          analysisDuration: 'Local Pipeline',
-          sha256Short: data.report_id.slice(0, 8) + '..' + data.report_id.slice(-8),
-          counts, percentages: calculatePercentages(counts),
-          indicators: (data.iocs || []).map((ioc, idx) => ({
-            id: `ioc-live-${idx}`,
-            type: ioc.type, value: ioc.value,
-            pages: String(ioc.source_page || 1), hits: 1, refanged: false,
-            asWritten: ioc.value, normalization: 'Deterministic regex extraction',
-            foundOn: `Page ${ioc.source_page || 1}`, method: 'Deterministic regex',
-            sourcePage: ioc.source_page || 1,
-            sourceLines: [{ lineNum: 1, text: ioc.evidence || ioc.value, isHighlighted: true }],
-            alsoOnPage: [],
-          })),
-          attackMappings: [], abstentions: [],
-          aiAnalysis: {
-            cached: false, lastUpdated: 'Just now', promptVersion: 'v1.4',
-            executiveSummary: `Analysis completed for ${filename}. Extracted ${data.iocs?.length || 0} indicators across ${data.page_count || 1} pages.`,
-            securityTips: ['Review extracted indicators for perimeter blocking and detection rules.'],
-          },
-        };
-        setReports((prev) => [newReport, ...prev.filter((r) => !r.isDemo)]);
-        setActiveReportId(newReport.id);
-        setActiveView('reports');
-      }
+      const data = await apiFetch(`/reports/${reportId}/results`);
+      const newReport = reportFromResults(data);
+      setReports((prev) => [newReport, ...prev.filter((r) => !r.isDemo && r.id !== newReport.id)]);
+      setActiveReportId(newReport.id);
+      setActiveView('reports');
+      setActiveTab('indicators');
+      setSelectedCategoryFilter('all');
     } catch (err) {
       console.error('Failed to load analyzed report results:', err);
     }
   };
 
-  const handleDeleteReport = (id) => {
-    if (reports.length <= 1) return;
-    setReports((prev) => prev.filter((r) => r.id !== id));
-    if (activeReportId === id) {
-      setActiveReportId(reports.find((r) => r.id !== id)?.id || reports[0].id);
+  const handleDeleteReport = async (id) => {
+    const target = reports.find((r) => r.id === id);
+    if (target && !target.isDemo) {
+      try {
+        await apiFetch(`/reports/${id}`, { method: 'DELETE' });
+      } catch (err) {
+        console.error('Failed to delete report from backend:', err);
+        return;
+      }
     }
-  };
-
-  const downloadBlob = (content, filename, type) => {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url; link.download = filename;
-    document.body.appendChild(link); link.click();
-    document.body.removeChild(link); URL.revokeObjectURL(url);
+    setReports((prev) => {
+      const next = prev.filter((r) => r.id !== id);
+      if (activeReportId === id) {
+        setActiveReportId(next[0]?.id ?? null);
+      }
+      return next;
+    });
   };
 
   const handleExport = (format) => {
     if (!activeReport) return;
     const titleSlug = activeReport.title.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const indicators = activeReport.indicators || [];
     if (format === 'csv') {
-      const csv =
-        'Type,Value,Pages,Hits,Refanged,AsWritten,Method\n' +
-        (activeReport.indicators || [])
-          .map((i) => `"${i.type}","${i.value}","${i.pages || i.sourcePage}","${i.hits || 1}","${i.refanged ? 'true' : 'false'}","${i.asWritten || i.value}","${i.method || ''}"`)
-          .join('\n');
-      downloadBlob(csv, `${titleSlug}_iocs.csv`, 'text/csv');
+      const rows = indicators.map((i) => ({
+        type: i.type,
+        value: i.value,
+        source_page: i.pages || i.sourcePage,
+        evidence: i.evidence || i.sourceLines?.[0]?.text || '',
+      }));
+      downloadFile(`${titleSlug}_iocs.csv`, toCSV(rows), 'text/csv;charset=utf-8');
     } else if (format === 'json') {
-      downloadBlob(JSON.stringify(activeReport, null, 2), `${titleSlug}_report.json`, 'application/json');
-    } else if (format === 'stix') {
-      const stixBundle = {
-        type: 'bundle', id: `bundle--${activeReport.id}`, spec_version: '2.1',
-        objects: (activeReport.indicators || []).map((ioc, idx) => ({
-          type: 'indicator', id: `indicator--${activeReport.id}-${idx}`,
-          spec_version: '2.1', name: ioc.value, pattern_type: 'stix',
-          pattern: `[${ioc.type}-addr:value = '${ioc.value}']`,
-          valid_from: new Date().toISOString(),
-        })),
-      };
-      downloadBlob(JSON.stringify(stixBundle, null, 2), `${titleSlug}_stix2.1.json`, 'application/json');
+      downloadFile(`${titleSlug}_report.json`, JSON.stringify(activeReport, null, 2), 'application/json');
     } else if (format === 'defanged') {
-      const txt = (activeReport.indicators || []).map((i) => `${i.type.toUpperCase()}: ${i.asWritten || i.value}`).join('\n');
-      downloadBlob(txt, `${titleSlug}_defanged_indicators.txt`, 'text/plain');
+      const txt = indicators
+        .map((i) => `${String(i.type || '').toUpperCase()}: ${i.asWritten || defang(i.value, i.type)}`)
+        .join('\n');
+      downloadFile(`${titleSlug}_defanged_indicators.txt`, txt, 'text/plain;charset=utf-8');
     }
   };
 
@@ -284,14 +207,16 @@ export default function App() {
                     <AttackMappingView mappings={activeReport.attackMappings || []} abstentions={activeReport.abstentions || []} />
                   )}
                   {activeTab === 'ai' && (
-                    <AISummaryView aiAnalysis={activeReport.aiAnalysis} onRefresh={() => { console.log('Refreshed AI analysis'); }} />
+                    <AISummaryView aiAnalysis={activeReport.aiAnalysis} />
                   )}
                 </div>
               </>
             ) : (
               <div className="empty-state">
                 <p>No reports yet. Upload a PDF to get started.</p>
-                <button className="btn-primary" onClick={() => setIsAnalyzeOpen(true)}>Upload PDF</button>
+                <button type="button" className="btn-primary" onClick={() => setIsAnalyzeOpen(true)}>
+                  Upload PDF
+                </button>
               </div>
             )}
           </div>
@@ -301,7 +226,12 @@ export default function App() {
         )}
         {activeView === 'settings' && <SettingsView backendOnline={backendOnline} />}
       </main>
-      <AnalyzeModal isOpen={isAnalyzeOpen} onClose={() => setIsAnalyzeOpen(false)} onUploadComplete={handleUploadComplete} />
+      <AnalyzeModal
+        isOpen={isAnalyzeOpen}
+        onClose={() => setIsAnalyzeOpen(false)}
+        onUploadComplete={handleUploadComplete}
+        maxUploadMb={maxUploadMb}
+      />
       <CommandPalette isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} reports={reports} onSelectReport={handleSelectReport} />
       {pdfNotice && (
         <div className="pdf-page-toast" role="status">

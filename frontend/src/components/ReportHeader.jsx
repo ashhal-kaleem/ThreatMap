@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { emptyCounts } from '../lib/reportMapper';
 
 export default function ReportHeader({
   report,
@@ -12,25 +13,8 @@ export default function ReportHeader({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [copiedSha, setCopiedSha] = useState(false);
 
-  const counts = report?.counts || {
-    ipv4: 12,
-    domain: 8,
-    url: 6,
-    md5: 4,
-    sha1: 3,
-    sha256: 4,
-    cve: 3,
-  };
-
-  const percentages = report?.percentages || {
-    ipv4: 30,
-    domain: 20,
-    url: 15,
-    md5: 10,
-    sha1: 8,
-    sha256: 10,
-    cve: 8,
-  };
+  const counts = report?.counts || emptyCounts();
+  const percentages = report?.percentages || emptyCounts();
 
   const copySha = () => {
     if (!report?.sha256) return;
@@ -99,20 +83,6 @@ export default function ReportHeader({
                 <button
                   type="button"
                   onClick={() => {
-                    onExport('stix');
-                    setShowExportMenu(false);
-                  }}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                    <polyline points="2 17 12 22 22 17" />
-                    <polyline points="2 12 12 17 22 12" />
-                  </svg>
-                  Export STIX 2.1 Bundle
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
                     onExport('defanged');
                     setShowExportMenu(false);
                   }}
@@ -159,32 +129,42 @@ export default function ReportHeader({
         
         <div className="report-meta-line">
           <div className="meta-specs">
-            <span>{report?.pageCount || 6} pages</span>
+            <span>{report?.pageCount ?? 0} pages</span>
             <span className="dot-sep">•</span>
-            <span>{report?.indicatorCount || 40} indicators</span>
+            <span>{report?.indicatorCount ?? 0} indicators</span>
             <span className="dot-sep">•</span>
-            <span>{report?.refangedCount || 7} refanged</span>
-            <span className="dot-sep">•</span>
-            <span>Analyzed {report?.analyzedAt || 'Oct 17, 2026 - 11:30'}</span>
-            <span className="dot-sep">•</span>
-            <span>{report?.analysisDuration || '3.4s'}</span>
+            <span>{report?.refangedCount ?? 0} refanged</span>
+            {report?.analyzedAt && (
+              <>
+                <span className="dot-sep">•</span>
+                <span>Analyzed {report.analyzedAt}</span>
+              </>
+            )}
+            {report?.analysisDuration && (
+              <>
+                <span className="dot-sep">•</span>
+                <span>{report.analysisDuration}</span>
+              </>
+            )}
           </div>
 
-          <button
-            type="button"
-            className="sha-badge-btn"
-            onClick={copySha}
-            title={`Click to copy full SHA-256:\n${report?.sha256 || ''}`}
-          >
-            <span className="sha-lock-icon">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-            </span>
-            <span className="sha-label">SHA-256</span>
-            <span className="sha-value">{copiedSha ? 'Copied full hash!' : (report?.sha256Short || '9f2c41e8..7d03a1e0')}</span>
-          </button>
+          {(report?.sha256 || report?.sha256Short) && (
+            <button
+              type="button"
+              className="sha-badge-btn"
+              onClick={copySha}
+              title={report?.sha256 ? `Click to copy full SHA-256:\n${report.sha256}` : 'SHA-256 digest'}
+            >
+              <span className="sha-lock-icon">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </span>
+              <span className="sha-label">SHA-256</span>
+              <span className="sha-value">{copiedSha ? 'Copied full hash!' : report.sha256Short}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -343,7 +323,7 @@ export default function ReportHeader({
           onClick={() => setActiveTab('indicators')}
         >
           <span>Indicators</span>
-          <span className="tab-badge">{report?.indicatorCount || 40}</span>
+          <span className="tab-badge">{report?.indicatorCount ?? 0}</span>
         </button>
 
         <button
@@ -352,7 +332,7 @@ export default function ReportHeader({
           onClick={() => setActiveTab('attack')}
         >
           <span>ATT&CK mapping</span>
-          <span className="tab-badge">{report?.attackMappings?.length || 14}</span>
+          <span className="tab-badge">{report?.attackMappings?.length ?? 0}</span>
         </button>
 
         <button

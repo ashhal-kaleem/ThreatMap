@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { defang } from '../lib/iocs';
 
 export default function IndicatorInspector({
   indicator,
-  currentIndex = 5,
-  totalCount = 40,
+  currentIndex = 1,
+  totalCount = 0,
   onPrev,
   onNext,
   onSelectIndicatorByValue,
@@ -21,25 +22,29 @@ export default function IndicatorInspector({
     );
   }
 
-  const handleCopyValue = () => {
-    navigator.clipboard.writeText(indicator.value);
-    setCopiedValue(true);
-    setTimeout(() => setCopiedValue(false), 2000);
+  const handleCopyValue = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(indicator.value);
+        setCopiedValue(true);
+        setTimeout(() => setCopiedValue(false), 2000);
+      }
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
-  const handleCopyDefanged = () => {
-    const defanged = indicator.asWritten || defangValue(indicator.value);
-    navigator.clipboard.writeText(defanged);
-    setCopiedDefanged(true);
-    setTimeout(() => setCopiedDefanged(false), 2000);
-  };
-
-  const defangValue = (val) => {
-    if (!val) return '';
-    let res = val;
-    res = res.replace(/https?:\/\//i, (m) => m.toLowerCase().replace('http', 'hxxp'));
-    res = res.replace(/\./g, '[.]');
-    return res;
+  const handleCopyDefanged = async () => {
+    const defanged = indicator.asWritten || defang(indicator.value, indicator.type);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(defanged);
+        setCopiedDefanged(true);
+        setTimeout(() => setCopiedDefanged(false), 2000);
+      }
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
   const getTypeDotClass = (type) => {
@@ -162,7 +167,7 @@ export default function IndicatorInspector({
 
         <div className="meta-prop-row">
           <span className="prop-name">Found on</span>
-          <span className="prop-val">{indicator.foundOn || `Page ${indicator.sourcePage || 3}`}</span>
+          <span className="prop-val">{indicator.foundOn || (indicator.sourcePage ? `Page ${indicator.sourcePage}` : '—')}</span>
         </div>
 
         <div className="meta-prop-row">
@@ -176,12 +181,12 @@ export default function IndicatorInspector({
         <div className="source-box-header">
           <div className="source-header-left">
             <span className="source-label">Source</span>
-            <span className="source-page-tag">page {indicator.sourcePage || 3}</span>
+            <span className="source-page-tag">page {indicator.sourcePage ?? '—'}</span>
           </div>
           <button
             type="button"
             className="open-pdf-link"
-            onClick={() => onOpenPdfPage?.(indicator.sourcePage || 3)}
+            onClick={() => onOpenPdfPage?.(indicator.sourcePage ?? 1)}
           >
             Open in PDF
           </button>
@@ -210,7 +215,7 @@ export default function IndicatorInspector({
       {/* Also On Page Section */}
       <div className="also-on-page-section">
         <div className="also-header">
-          <span className="also-title">Also on page {indicator.sourcePage || 3}</span>
+          <span className="also-title">Also on page {indicator.sourcePage ?? '—'}</span>
           <span className="also-count">
             {indicator.alsoOnPage ? indicator.alsoOnPage.length : 0}
           </span>
