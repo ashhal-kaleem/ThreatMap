@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export default function SettingsView({ backendOnline }) {
   const [similarityThreshold, setSimilarityThreshold] = useState(0.55);

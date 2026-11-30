@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 export default function CommandPalette({
   isOpen,
@@ -119,7 +119,7 @@ export default function CommandPalette({
 
           {matchingReports.length === 0 && allIndicators.length === 0 && (
             <div className="palette-empty-msg">
-              No matching threat reports or indicators found for "{query}".
+              No matching threat reports or indicators found for &ldquo;{query}&rdquo;.
             </div>
           )}
         </div>

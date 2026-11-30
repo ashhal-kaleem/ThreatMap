@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Sidebar from './components/Sidebar';
 import ReportHeader from './components/ReportHeader';
 import IndicatorsView from './components/IndicatorsView';

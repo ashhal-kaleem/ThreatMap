@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export default function AttackMappingView({ mappings = [], abstentions = [] }) {
   const [expandedMitigations, setExpandedMitigations] = useState({
@@ -74,7 +74,7 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
               <div className="mapping-evidence-box">
                 <div className="evidence-header">Evidence Sentence (Page {item.sourcePage}):</div>
                 <blockquote className="evidence-quote">
-                  "{item.evidenceSentence}"
+                  &ldquo;{item.evidenceSentence}&rdquo;
                 </blockquote>
               </div>
 
@@ -126,7 +126,7 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
 
             <div className="mapping-evidence-box">
               <div className="evidence-header">Evidence Sentence:</div>
-              <blockquote className="evidence-quote">"{item.sentence}"</blockquote>
+              <blockquote className="evidence-quote">&ldquo;{item.sentence}&rdquo;</blockquote>
             </div>
 
             <div className="abstention-reason-row">

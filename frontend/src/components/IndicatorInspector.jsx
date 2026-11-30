@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export default function IndicatorInspector({
   indicator,
@@ -28,13 +28,13 @@ export default function IndicatorInspector({
   };
 
   const handleCopyDefanged = () => {
-    const defanged = indicator.asWritten || defangValue(indicator.value, indicator.type);
+    const defanged = indicator.asWritten || defangValue(indicator.value);
     navigator.clipboard.writeText(defanged);
     setCopiedDefanged(true);
     setTimeout(() => setCopiedDefanged(false), 2000);
   };
 
-  const defangValue = (val, type) => {
+  const defangValue = (val) => {
     if (!val) return '';
     let res = val;
     res = res.replace(/https?:\/\//i, (m) => m.toLowerCase().replace('http', 'hxxp'));

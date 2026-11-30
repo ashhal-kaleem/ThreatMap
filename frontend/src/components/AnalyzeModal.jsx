@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 
