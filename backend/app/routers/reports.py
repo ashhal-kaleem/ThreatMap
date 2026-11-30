@@ -1,6 +1,17 @@
 """
 FastAPI Router for Report Ingestion, Status, and IOC APIs.
 Adheres strictly to architecture.md Section 6 and phases.md contracts.
+
+SECURITY BOUNDARY NOTICE (Local Single-Analyst Prototype):
+---------------------------------------------------------
+This API is scoped exclusively for local analyst workstation environments (bound to localhost).
+Before any multi-tenant, cloud, or public-facing deployment:
+  1. Authentication & Tenant Authorization: Bearer token or mTLS authentication must be enforced.
+     Endpoints currently allow unauthenticated report enumeration and cascaded deletion.
+  2. Asynchronous Execution: Replace the synchronous `process_report_pipeline` call with
+     FastAPI `BackgroundTasks` or a worker queue (Celery/RQ) to prevent worker pool starvation.
+  3. Upload Retention Policy: Implement an automated TTL retention policy (e.g., purging
+     stored PDF artifacts after 7-14 days) to prevent disk space exhaustion in `backend/uploads/`.
 """
 
 from pathlib import Path
@@ -80,7 +91,8 @@ def process_report_pipeline(report_id: str, saved_path: Path, db: Session):
         report = db.query(Report).filter(Report.id == report_id).first()
         if report:
             report.status = "failed"
-            report.error_msg = str(e)
+            # Sanitize internal paths from user-visible error field
+            report.error_msg = "PDF extraction or indicator normalization failed. Verify the PDF is text-based and unencrypted."
             db.commit()
 
 
@@ -97,9 +109,10 @@ async def upload_report(
     try:
         content = await file.read()
     except Exception as e:
+        logger.exception(f"Failed to read upload payload: {e}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to read uploaded file: {e}",
+            detail="Failed to read uploaded file payload.",
         )
 
     # Validate PDF content (%PDF- header and 50MB size limit)
@@ -116,9 +129,10 @@ async def upload_report(
     try:
         saved_path = save_upload_file(content, original_filename)
     except Exception as e:
+        logger.exception(f"Could not save upload to disk: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Could not save file to disk: {e}",
+            detail="Could not store upload file safely on server.",
         )
 
     # Initialize report record
