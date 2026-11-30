@@ -34,7 +34,9 @@ from backend.app.services.pdf_service import (
     extract_pages,
     save_upload_file,
     validate_pdf_bytes,
+    MAX_FILE_SIZE_BYTES,
 )
+from backend.app.config import MAX_UPLOAD_SIZE_MB
 from backend.app.services.ioc_service import extract_iocs
 
 logger = logging.getLogger(__name__)
@@ -91,8 +93,8 @@ def process_report_pipeline(report_id: str, saved_path: Path, db: Session):
         report = db.query(Report).filter(Report.id == report_id).first()
         if report:
             report.status = "failed"
-            # Sanitize internal paths from user-visible error field
-            report.error_msg = "PDF extraction or indicator normalization failed. Verify the PDF is text-based and unencrypted."
+            # PDF/validation errors are written for users; anything else stays in the server log
+            report.error_msg = str(e) if isinstance(e, (ValueError, TimeoutError)) else "Internal error while processing the report."
             db.commit()
 
 
@@ -106,13 +108,30 @@ async def upload_report(
     Validates magic bytes (%PDF-) and file size (<= 50MB).
     Saves file, stores report record, and executes extraction pipeline.
     """
+    # Read in 1 MB chunks and stop as soon as the 50MB limit is exceeded,
+    # so oversized uploads are never fully loaded into memory.
     try:
-        content = await file.read()
-    except Exception as e:
-        logger.exception(f"Failed to read upload payload: {e}")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_FILE_SIZE_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"File exceeds the maximum allowed limit of {MAX_UPLOAD_SIZE_MB}MB.",
+                )
+            chunks.append(chunk)
+        content = b"".join(chunks)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to read uploaded file")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Failed to read uploaded file payload.",
+            detail="Failed to read uploaded file.",
         )
 
     # Validate PDF content (%PDF- header and 50MB size limit)
@@ -128,11 +147,11 @@ async def upload_report(
     original_filename = file.filename or "uploaded_report.pdf"
     try:
         saved_path = save_upload_file(content, original_filename)
-    except Exception as e:
-        logger.exception(f"Could not save upload to disk: {e}")
+    except Exception:
+        logger.exception("Could not save uploaded file to disk")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Could not store upload file safely on server.",
+            detail="Could not save the uploaded file.",
         )
 
     # Initialize report record

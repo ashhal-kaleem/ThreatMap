@@ -11,6 +11,7 @@ Responsibilities:
 """
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -19,9 +20,13 @@ import uuid
 from pathlib import Path
 from typing import Optional, TypedDict
 
+from backend.app.config import MAX_UPLOAD_SIZE_MB
+
 # Global Configuration
+logger = logging.getLogger(__name__)
+
 MAGIC_BYTES = b"%PDF-"
-MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_FILE_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 120
 
 # Directory paths
@@ -40,7 +45,7 @@ class PageText(TypedDict):
 def validate_pdf_bytes(content: bytes) -> None:
     """
     Validates in-memory PDF binary content.
-    Enforces the 50MB limit and validates the %PDF- magic bytes header.
+    Enforces the configured size limit and validates the %PDF- magic bytes header.
     Raises ValueError on violation.
     """
     if not content:
@@ -48,7 +53,7 @@ def validate_pdf_bytes(content: bytes) -> None:
 
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise ValueError(
-            f"File size ({len(content)} bytes) exceeds the maximum allowed limit of 50MB "
+            f"File size ({len(content)} bytes) exceeds the maximum allowed limit of {MAX_UPLOAD_SIZE_MB}MB "
             f"({MAX_FILE_SIZE_BYTES} bytes)."
         )
 
@@ -71,7 +76,7 @@ def validate_pdf_file(path: Path | str) -> Path:
 
     if file_size > MAX_FILE_SIZE_BYTES:
         raise ValueError(
-            f"File size ({file_size} bytes) exceeds the maximum allowed limit of 50MB."
+            f"File size ({file_size} bytes) exceeds the maximum allowed limit of {MAX_UPLOAD_SIZE_MB}MB."
         )
 
     with open(file_path, "rb") as f:
@@ -94,8 +99,9 @@ def sanitize_filename(filename: str) -> str:
     if not filename or not filename.strip():
         return f"report_{uuid.uuid4().hex[:8]}.pdf"
 
-    # Extract base name to strip any relative or absolute paths
-    base_name = Path(filename).name
+    # Extract base name to strip any relative or absolute paths.
+    # Normalize Windows separators first so "..\\..\\calc.exe" is handled on Linux too.
+    base_name = Path(filename.replace("\\", "/")).name
 
     # Remove null bytes and control characters
     base_name = re.sub(r"[\x00-\x1f\x7f]", "", base_name)
@@ -222,5 +228,16 @@ def extract_pages(
     pages = result.get("pages", [])
     if not pages:
         raise ValueError("PDF contains no extractable pages.")
+
+    failed_pages = result.get("failed_pages") or []
+    if failed_pages:
+        logger.warning(
+            "PyMuPDF could not read %d page(s) of %s; they were stored as empty text: %s",
+            len(failed_pages), validated_path.name, failed_pages,
+        )
+
+    # The worker sends page_text once; add the backward-compatible `text` alias here
+    for page in pages:
+        page["text"] = page["page_text"]
 
     return pages

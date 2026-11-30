@@ -1,176 +1,243 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { IOC_CATEGORIES, IOC_PAGE_SIZE } from '../config';
+import {
+  countByCategory,
+  matchesCategory,
+  matchesQuery,
+  toCSV,
+  downloadFile,
+  defang,
+  highlightSegments,
+} from '../lib/iocs';
+import { SearchIcon, CopyIcon, CheckIcon, AlertIcon, DownloadIcon, ChevronIcon } from './Icons';
 
-export default function IOCTable({ iocs = [] }) {
+const COPY_FEEDBACK_MS = 2000;
+
+const rowKey = (ioc) => `${ioc.type}|${ioc.value}|${ioc.source_page}`;
+
+export default function IOCTable({ iocs = [], reportName = 'report' }) {
   const [selectedFilter, setSelectedFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [copiedValue, setCopiedValue] = useState(null);
+  const [defanged, setDefanged] = useState(false);
+  const [expanded, setExpanded] = useState(() => new Set());
+  const [copyState, setCopyState] = useState({ key: null, ok: true });
+  const [currentPage, setCurrentPage] = useState(1);
+  const copyTimer = useRef(null);
 
-  // Group hashes together or allow individual type matching
-  const isHashType = (type) => ['md5', 'sha1', 'sha256'].includes(type.toLowerCase());
+  const counts = useMemo(() => countByCategory(iocs), [iocs]);
 
-  // Category counts
-  const counts = useMemo(() => {
-    const c = { ALL: iocs.length, IPV4: 0, DOMAIN: 0, URL: 0, HASH: 0, CVE: 0 };
-    iocs.forEach((item) => {
-      const t = (item.type || '').toLowerCase();
-      if (t === 'ipv4') c.IPV4++;
-      else if (t === 'domain') c.DOMAIN++;
-      else if (t === 'url') c.URL++;
-      else if (isHashType(t)) c.HASH++;
-      else if (t === 'cve') c.CVE++;
-    });
-    return c;
-  }, [iocs]);
+  const filteredIOCs = useMemo(
+    () => iocs.filter((i) => matchesCategory(i, selectedFilter) && matchesQuery(i, searchQuery)),
+    [iocs, selectedFilter, searchQuery],
+  );
 
-  // Filtered IOC list
-  const filteredIOCs = useMemo(() => {
-    return iocs.filter((item) => {
-      const t = (item.type || '').toLowerCase();
-
-      // Category filter
-      let matchesCategory = true;
-      if (selectedFilter === 'IPV4') matchesCategory = t === 'ipv4';
-      else if (selectedFilter === 'DOMAIN') matchesCategory = t === 'domain';
-      else if (selectedFilter === 'URL') matchesCategory = t === 'url';
-      else if (selectedFilter === 'HASH') matchesCategory = isHashType(t);
-      else if (selectedFilter === 'CVE') matchesCategory = t === 'cve';
-
-      if (!matchesCategory) return false;
-
-      // Text query filter
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const inVal = (item.value || '').toLowerCase().includes(query);
-        const inEvidence = (item.evidence || '').toLowerCase().includes(query);
-        const inType = (item.type || '').toLowerCase().includes(query);
-        return inVal || inEvidence || inType;
-      }
-
-      return true;
-    });
+  // Reset to page 1 whenever the filter, search, or data changes
+  useEffect(() => {
+    setCurrentPage(1);
   }, [iocs, selectedFilter, searchQuery]);
 
-  const handleCopy = (value) => {
-    navigator.clipboard.writeText(value);
-    setCopiedValue(value);
-    setTimeout(() => {
-      setCopiedValue((prev) => (prev === value ? null : prev));
-    }, 2000);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+
+  const totalPages = Math.max(1, Math.ceil(filteredIOCs.length / IOC_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStart = (safePage - 1) * IOC_PAGE_SIZE;
+  const pagedIOCs = filteredIOCs.slice(pageStart, pageStart + IOC_PAGE_SIZE);
+
+  const display = (ioc) => (defanged ? defang(ioc.value, ioc.type) : ioc.value);
+
+  const handleCopy = async (ioc) => {
+    const key = rowKey(ioc);
+    let ok = true;
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(display(ioc));
+    } catch {
+      ok = false;
+    }
+    setCopyState({ key, ok });
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopyState({ key: null, ok: true }), COPY_FEEDBACK_MS);
   };
 
-  return (
-    <div className="ioc-section">
-      <div className="ioc-toolbar">
-        {/* Category Filters */}
-        <div className="filter-group">
-          <button
-            type="button"
-            className={`filter-btn ${selectedFilter === 'ALL' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('ALL')}
-          >
-            All ({counts.ALL})
-          </button>
-          <button
-            type="button"
-            className={`filter-btn ${selectedFilter === 'IPV4' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('IPV4')}
-          >
-            IPv4 ({counts.IPV4})
-          </button>
-          <button
-            type="button"
-            className={`filter-btn ${selectedFilter === 'DOMAIN' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('DOMAIN')}
-          >
-            Domain ({counts.DOMAIN})
-          </button>
-          <button
-            type="button"
-            className={`filter-btn ${selectedFilter === 'URL' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('URL')}
-          >
-            URL ({counts.URL})
-          </button>
-          <button
-            type="button"
-            className={`filter-btn ${selectedFilter === 'HASH' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('HASH')}
-          >
-            Hashes ({counts.HASH})
-          </button>
-          <button
-            type="button"
-            className={`filter-btn ${selectedFilter === 'CVE' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('CVE')}
-          >
-            CVE ({counts.CVE})
-          </button>
-        </div>
+  const toggleExpanded = (key) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
-        {/* Real-time search */}
-        <div className="search-input-wrapper">
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Search indicators, evidence..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
+  const exportBase = `${reportName.replace(/\.pdf$/i, '')}_iocs${selectedFilter === 'ALL' ? '' : `_${selectedFilter.toLowerCase()}`}`;
+  const exportCSV = () => downloadFile(`${exportBase}.csv`, toCSV(filteredIOCs), 'text/csv;charset=utf-8');
+  const exportJSON = () =>
+    downloadFile(`${exportBase}.json`, JSON.stringify(filteredIOCs, null, 2), 'application/json');
+
+  const total = iocs.length || 1;
+
+  return (
+    <section className="ioc-section" aria-label="Extracted indicators">
+      <div className="cat-grid" role="group" aria-label="Filter indicators by type">
+        {IOC_CATEGORIES.map((cat) => {
+          const active = selectedFilter === cat.id;
+          const count = counts[cat.id];
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              className={`cat-card cat-${cat.id.toLowerCase()} ${active ? 'active' : ''}`}
+              aria-pressed={active}
+              onClick={() => setSelectedFilter(cat.id)}
+            >
+              <span className="cat-label">{cat.label}</span>
+              <span className="cat-count">{count}</span>
+              <span className="cat-meter" aria-hidden="true">
+                <span style={{ width: `${cat.id === 'ALL' ? 100 : (count / total) * 100}%` }} />
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* IOC Table */}
-      <div className="ioc-table-container">
-        {filteredIOCs.length === 0 ? (
-          <div className="empty-state">
-            No indicators match the selected filter or search criteria.
+      <div className="ioc-panel">
+        <div className="ioc-toolbar">
+          <div className="search-input-wrapper">
+            <SearchIcon size={16} className="search-icon" />
+            <input
+              type="search"
+              className="search-input"
+              placeholder="Search indicators or evidence"
+              aria-label="Search indicators and evidence"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
           </div>
-        ) : (
-          <table className="ioc-table">
-            <thead>
-              <tr>
-                <th style={{ width: '12%' }}>Type</th>
-                <th style={{ width: '45%' }}>Normalized Value</th>
-                <th style={{ width: '10%' }}>Page</th>
-                <th style={{ width: '33%' }}>Evidence Snippet</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredIOCs.map((ioc, idx) => {
-                const typeClass = `type-${(ioc.type || '').toLowerCase()}`;
-                const isCopied = copiedValue === ioc.value;
 
-                return (
-                  <tr key={`${ioc.type}-${ioc.value}-${ioc.source_page}-${idx}`}>
-                    <td>
-                      <span className={`type-badge ${typeClass}`}>
-                        {ioc.type}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="ioc-value-cell">
-                        <span>{ioc.value}</span>
+          <div className="toolbar-right">
+            <label className="switch">
+              <input type="checkbox" checked={defanged} onChange={(e) => setDefanged(e.target.checked)} />
+              <span className="switch-track" aria-hidden="true" />
+              <span>Defang</span>
+            </label>
+            <button type="button" className="btn btn-ghost" onClick={exportCSV} disabled={!filteredIOCs.length}>
+              <DownloadIcon size={15} /> CSV
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={exportJSON} disabled={!filteredIOCs.length}>
+              <DownloadIcon size={15} /> JSON
+            </button>
+          </div>
+        </div>
+
+        <div className="ioc-table-container">
+          {filteredIOCs.length === 0 ? (
+            <div className="empty-state">
+              <SearchIcon size={22} />
+              <p>
+                {iocs.length === 0
+                  ? 'No indicators were found in this report.'
+                  : 'No indicators match this filter or search.'}
+              </p>
+            </div>
+          ) : (
+            <table className="ioc-table">
+              <colgroup>
+                <col className="col-type" />
+                <col className="col-value" />
+                <col className="col-page" />
+                <col className="col-evidence" />
+                <col className="col-actions" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Type</th>
+                  <th scope="col">Indicator</th>
+                  <th scope="col">Page</th>
+                  <th scope="col">Evidence</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {pagedIOCs.map((ioc) => {
+                  const key = rowKey(ioc);
+                  const showFeedback = copyState.key === key;
+                  const isOpen = expanded.has(key);
+                  return (
+                    <tr key={key} className={isOpen ? 'expanded' : ''}>
+                      <td>
+                        <span className={`type-badge type-${(ioc.type || '').toLowerCase()}`}>{ioc.type}</span>
+                      </td>
+                      <td className="ioc-value-cell">{display(ioc)}</td>
+                      <td>
+                        <span className="page-chip">p.{ioc.source_page}</span>
+                      </td>
+                      <td className="evidence-cell">
+                        <p className="evidence-text">
+                          {highlightSegments(ioc.evidence, ioc.value, ioc.type).map((seg, i) =>
+                            seg.match ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>,
+                          )}
+                        </p>
+                      </td>
+                      <td className="actions-cell">
                         <button
                           type="button"
-                          className={`copy-btn ${isCopied ? 'copied' : ''}`}
-                          title="Copy indicator value"
-                          onClick={() => handleCopy(ioc.value)}
+                          className={`icon-btn ${showFeedback ? (copyState.ok ? 'copied' : 'copy-failed') : ''}`}
+                          title={showFeedback ? (copyState.ok ? 'Copied' : 'Copy failed') : 'Copy indicator'}
+                          aria-label={`Copy ${display(ioc)}`}
+                          onClick={() => handleCopy(ioc)}
                         >
-                          {isCopied ? '✓ Copied' : '📋'}
+                          {showFeedback ? copyState.ok ? <CheckIcon size={15} /> : <AlertIcon size={15} /> : <CopyIcon size={15} />}
                         </button>
-                      </div>
-                    </td>
-                    <td className="page-cell">Page {ioc.source_page}</td>
-                    <td className="evidence-cell" title={ioc.evidence}>
-                      "{ioc.evidence}"
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        <button
+                          type="button"
+                          className={`icon-btn expand-btn ${isOpen ? 'open' : ''}`}
+                          title={isOpen ? 'Collapse evidence' : 'Show full evidence'}
+                          aria-label={isOpen ? 'Collapse evidence' : 'Show full evidence'}
+                          aria-expanded={isOpen}
+                          onClick={() => toggleExpanded(key)}
+                        >
+                          <ChevronIcon size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {filteredIOCs.length > 0 && (
+          <div className="table-footer">
+            <span className="pagination-info">
+              {pageStart + 1}–{Math.min(pageStart + IOC_PAGE_SIZE, filteredIOCs.length)} of {filteredIOCs.length}
+            </span>
+            {filteredIOCs.length > IOC_PAGE_SIZE && (
+              <nav className="pagination" aria-label="IOC table pages">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage === 1}
+                >
+                  Prev
+                </button>
+                <span className="pagination-info">
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage === totalPages}
+                >
+                  Next
+                </button>
+              </nav>
+            )}
+          </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,29 +1,32 @@
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
+import { apiFetch } from '../lib/api';
+import { UploadIcon, FileIcon, AlertIcon } from './Icons';
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+const BYTES_PER_MB = 1024 * 1024;
 
-export default function UploadZone({ onUploadSuccess, isUploading, setIsUploading }) {
+const DETECTS = ['IPv4', 'Domain', 'URL', 'MD5', 'SHA1', 'SHA256', 'CVE'];
+
+export default function UploadZone({ onUploadSuccess, isUploading, setIsUploading, maxUploadMb }) {
   const [dragActive, setDragActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [activeFile, setActiveFile] = useState(null);
   const fileInputRef = useRef(null);
 
   const validateFile = (file) => {
     if (!file) return false;
 
-    // Check file extension
     if (!file.name.toLowerCase().endsWith('.pdf')) {
       setErrorMessage('Invalid file type: ThreatMap Lite accepts native text-based PDF reports only.');
       return false;
     }
-
-    // Check size <= 50MB
-    if (file.size > MAX_FILE_SIZE) {
-      setErrorMessage(`File exceeds 50MB limit (${(file.size / (1024 * 1024)).toFixed(1)}MB).`);
-      return false;
-    }
-
     if (file.size === 0) {
       setErrorMessage('Uploaded file is empty (0 bytes).');
+      return false;
+    }
+    if (file.size > maxUploadMb * BYTES_PER_MB) {
+      setErrorMessage(
+        `File exceeds ${maxUploadMb}MB limit (${(file.size / BYTES_PER_MB).toFixed(1)}MB).`,
+      );
       return false;
     }
 
@@ -36,31 +39,36 @@ export default function UploadZone({ onUploadSuccess, isUploading, setIsUploadin
 
     setIsUploading(true);
     setErrorMessage(null);
+    setActiveFile({ name: file.name, size: file.size });
 
     const formData = new FormData();
     formData.append('file', file);
 
     try {
-      const response = await fetch('/reports/upload', {
-        method: 'POST',
-        body: formData,
-      });
+      const data = await apiFetch('/reports/upload', { method: 'POST', body: formData });
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail || `Server responded with status ${response.status}`);
+      // The backend returns 201 even when extraction fails; surface that as an error
+      if (data.status === 'failed') {
+        const statusInfo = await apiFetch(`/reports/${data.report_id}/status`).catch(() => null);
+        throw new Error(
+          (statusInfo && statusInfo.error_msg) ||
+            'The PDF was uploaded but text extraction failed. It may be scanned, encrypted, or corrupted.',
+        );
       }
 
-      const data = await response.json();
-      if (onUploadSuccess) {
-        onUploadSuccess(data.report_id, file.name);
-      }
+      if (onUploadSuccess) await onUploadSuccess(data.report_id, file.name);
     } catch (err) {
-      console.error('Upload error:', err);
       setErrorMessage(err.message || 'Failed to upload and analyze report.');
     } finally {
       setIsUploading(false);
+      setActiveFile(null);
+      // Allow selecting the same file again after an error
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const openPicker = () => {
+    if (!isUploading) fileInputRef.current?.click();
   };
 
   const onDragOver = (e) => {
@@ -80,70 +88,119 @@ export default function UploadZone({ onUploadSuccess, isUploading, setIsUploadin
     e.stopPropagation();
     setDragActive(false);
     if (isUploading) return;
-
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFile(e.dataTransfer.files[0]);
-    }
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
   };
 
   const onFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      handleFile(e.target.files[0]);
+    if (e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openPicker();
     }
   };
 
   return (
-    <div
-      className={`upload-card ${dragActive ? 'drag-active' : ''} ${errorMessage ? 'error' : ''}`}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-      onClick={() => !isUploading && fileInputRef.current?.click()}
-    >
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={onFileChange}
-        accept=".pdf,application/pdf"
-        style={{ display: 'none' }}
-        disabled={isUploading}
-      />
-
-      <div className="upload-icon">
-        {isUploading ? '⏳' : '📄'}
+    <section className="upload-panel" aria-labelledby="upload-heading">
+      <div className="panel-head">
+        <span className="panel-kicker">Ingest</span>
+        <h2 id="upload-heading" className="panel-title">
+          Analyze a threat report
+        </h2>
+        <p className="panel-desc">
+          Upload a CTI report PDF. Indicators are extracted page by page, refanged, normalized and
+          deduplicated, each with the page and sentence it came from.
+        </p>
       </div>
 
-      <h3 className="upload-title">
-        {isUploading ? 'Processing & Extracting Indicators...' : 'Drop Threat Report PDF Here'}
-      </h3>
-
-      <p className="upload-subtitle">
-        Native text-based PDFs only · Maximum 50MB · Subprocess PyMuPDF extraction
-      </p>
-
-      <button
-        type="button"
-        className="upload-btn"
-        disabled={isUploading}
-        onClick={(e) => {
-          e.stopPropagation();
-          fileInputRef.current?.click();
-        }}
+      <div
+        className={`upload-card ${dragActive ? 'drag-active' : ''} ${errorMessage ? 'error' : ''} ${
+          isUploading ? 'busy' : ''
+        }`}
+        role="button"
+        tabIndex={isUploading ? -1 : 0}
+        aria-disabled={isUploading}
+        aria-busy={isUploading}
+        aria-label="Upload a threat report PDF"
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        onClick={openPicker}
+        onKeyDown={onKeyDown}
       >
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={onFileChange}
+          accept=".pdf,application/pdf"
+          className="visually-hidden"
+          tabIndex={-1}
+          disabled={isUploading}
+        />
+        <span className="corner tl" aria-hidden="true" />
+        <span className="corner tr" aria-hidden="true" />
+        <span className="corner bl" aria-hidden="true" />
+        <span className="corner br" aria-hidden="true" />
+
         {isUploading ? (
-          <>
-            <span className="spinner" /> Analyzing Document...
-          </>
+          <div className="scan-state">
+            <div className="scan-doc" aria-hidden="true">
+              <FileIcon size={40} />
+              <span className="scan-line" />
+            </div>
+            <p className="upload-title">Extracting indicators…</p>
+            {activeFile && (
+              <p className="scan-file">
+                {activeFile.name} · {(activeFile.size / BYTES_PER_MB).toFixed(1)} MB
+              </p>
+            )}
+            <div className="progress-track" aria-hidden="true">
+              <span className="progress-bar" />
+            </div>
+            <p className="upload-subtitle">Large reports can take a few seconds.</p>
+          </div>
         ) : (
-          'Browse Computer'
+          <>
+            <div className="upload-icon" aria-hidden="true">
+              <UploadIcon size={28} />
+            </div>
+            <p className="upload-title">
+              {dragActive ? 'Release to upload' : 'Drop a PDF here, or browse'}
+            </p>
+            <p className="upload-subtitle">Text-based PDFs · up to {maxUploadMb} MB</p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.stopPropagation();
+                openPicker();
+              }}
+            >
+              <FileIcon size={16} /> Choose file
+            </button>
+          </>
         )}
-      </button>
+      </div>
 
       {errorMessage && (
-        <div className="upload-error-message">
-          ⚠️ {errorMessage}
+        <div className="notice notice-error" role="alert">
+          <AlertIcon size={16} />
+          <span>{errorMessage}</span>
         </div>
       )}
-    </div>
+
+      <div className="detects" aria-label="Indicator types detected">
+        <span className="detects-label">Detects</span>
+        {DETECTS.map((d) => (
+          <span key={d} className="detect-chip">
+            {d}
+          </span>
+        ))}
+        <span className="detect-chip detect-note">Defanged forms (hxxp, [.])</span>
+      </div>
+    </section>
   );
 }
