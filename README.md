@@ -14,14 +14,14 @@ The **PDF & IOC Intelligence Module** is the foundational deterministic ingestio
 2. **Subprocess PyMuPDF Extraction:** Executing PyMuPDF (`fitz`) in an isolated subprocess (`pdf_worker.py`) with a strict 120-second timeout to prevent denial-of-service from malformed or infinite stream PDFs.
 3. **IOC Extraction, Defanging & Normalization:** Detecting, refanging, canonicalizing, and deduplicating seven indicator types (`ipv4`, `domain`, `url`, `md5`, `sha1`, `sha256`, `cve`) with surrounding evidence snippet extraction.
 4. **Database Persistence & REST APIs:** Persisting structured page blocks into `report_pages` and extracted indicators (with page and evidence) into `iocs` tables, exposing REST endpoints (`POST /reports/upload`, `GET /reports/{id}/status`, `GET /reports/{id}/iocs`, `GET /reports/{id}/results`).
-5. **Interactive Analyst UI:** Delivering responsive dark-mode analyst interfaces (`UploadZone.jsx`, `IOCTable.jsx`) with drag-and-drop, category filtering, search, and one-click copying.
+5. **Interactive Analyst UI:** Delivering responsive dark-mode analyst interfaces (`AnalyzeModal.jsx`, `IndicatorsView.jsx`, `IndicatorInspector.jsx`, `ReportHeader.jsx`) with drag-and-drop PDF upload, category filtering, search, evidence inspection, and one-click copying/export.
 6. **Ground-Truth Evaluation:** Providing an independent, reproducible evaluation framework (`eval/ioc_eval.py`) with full traceability and explicit labeling provenance.
 
 ### Team Ownership Matrix
 
 | Member | Primary Focus Area | Key Deliverables & Responsibilities |
 |---|---|---|
-| **Ashhal** | **PDF Processing + IOC Intelligence** | • PDF validation (`%PDF-`, 50MB) and PyMuPDF page-wise text extraction<br>• Regex-based IOC extraction, defanging normalization, and deduplication<br>• IOC storage, evidence snippets, and IOC endpoints (`/reports/{id}/iocs`, `/reports/upload`)<br>• IOC unit tests & evaluation (Precision, Recall, F1 per IOC type)<br>• Upload UI (`UploadZone.jsx`), IOC table (`IOCTable.jsx`), and setup documentation |
+| **Ashhal** | **PDF Processing + IOC Intelligence** | • PDF validation (`%PDF-`, 50MB) and PyMuPDF page-wise text extraction<br>• Regex-based IOC extraction, defanging normalization, and deduplication<br>• IOC storage, evidence snippets, and IOC endpoints (`/reports/{id}/iocs`, `/reports/upload`)<br>• IOC unit tests & evaluation (Precision, Recall, F1 per IOC type)<br>• Upload UI (`AnalyzeModal.jsx`), IOC views (`IndicatorsView.jsx`, `IndicatorInspector.jsx`), API/mapper helpers, and setup documentation |
 | **Zahra** | Behavior Detection + ATT&CK Mapping | • spaCy behavior sentence segmentation and linguistic filtering<br>• Sentence embeddings (`all-MiniLM-L6-v2`), cosine similarity mapping, and abstention logic<br>• Deterministic MITRE ATT&CK mitigation data preparation, loader, and retrieval<br>• Mapping UI (`MappingCard.jsx`, `AbstentionCard.jsx`, `ConfidenceBadge.jsx`) |
 | **Aqsa** | Database + Pipeline + Report Management | • PostgreSQL database, pgvector integration, SQLAlchemy ORM models, and Alembic migrations<br>• Asynchronous pipeline execution, background tasks, and status polling API<br>• Direct Gemini API integration (no LangChain) for summaries/tips, caching in DB, and verification<br>• Application layout (`App.jsx`), status UI (`StatusStepper.jsx`), and E2E testing |
 
@@ -53,11 +53,18 @@ ThreatMap/
 │   ├── vite.config.js              # Vite server & backend API proxy configuration
 │   └── src/
 │       ├── App.jsx                 # Main application dashboard
+│       ├── config.js               # Frontend config & IOC category definitions
 │       ├── index.css               # Vanilla CSS design system (tokens from design.md)
 │       ├── main.jsx                # React DOM mount entrypoint
+│       ├── lib/
+│       │   ├── api.js              # Centralized fetch wrapper (apiFetch)
+│       │   ├── iocs.js             # Defanging, CSV export, and evidence highlighting
+│       │   └── reportMapper.js     # Maps backend payloads to UI report models
 │       └── components/
-│           ├── IOCTable.jsx        # Category-filtered monospace IOC table with copy & search
-│           └── UploadZone.jsx      # Drag-and-drop PDF upload component with 50MB check
+│           ├── AnalyzeModal.jsx    # Drag-and-drop PDF upload modal with status check
+│           ├── IndicatorInspector.jsx # Evidence, provenance & defang copy panel
+│           ├── IndicatorsView.jsx  # Category-filtered IOC table & split view
+│           └── ReportHeader.jsx    # Report metadata, breakdown cards, and exports
 ├── eval/
 │   ├── raw_reports/                # Source CISA/NCSC/Mandiant PDFs used for evaluation (tracked)
 │   ├── review_queue_subset.csv     # 139-candidate tuning queue (auto-generated, kept byte-for-byte)
@@ -107,7 +114,7 @@ pip install -r backend/requirements.txt
 ```bash
 python -m pytest -v
 ```
-All backend unit, integration, and E2E tests should pass (97 at the time of writing).
+All backend unit, integration, and E2E tests should pass (102 at the time of writing).
 
 ### Step 4: Run FastAPI Backend Server
 ```bash

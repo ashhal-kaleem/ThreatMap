@@ -286,12 +286,16 @@ def list_reports(db: Session = Depends(get_db)):
 @router.delete("/{report_id}", status_code=status.HTTP_200_OK)
 def delete_report(report_id: str, db: Session = Depends(get_db)):
     """
-    Cascades deletion of report record, pages, and IOCs.
+    Cascades deletion of report record, pages, IOCs, and stored PDF file.
     """
     report = db.query(Report).filter(Report.id == report_id).first()
     if not report:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
 
+    stored_name = Path(report.file_name).name if report.file_name else ""
     db.delete(report)
     db.commit()
+    if stored_name:
+        from backend.app.services import pdf_service
+        (pdf_service.DEFAULT_UPLOADS_DIR / stored_name).unlink(missing_ok=True)
     return {"deleted": True, "report_id": report_id}
