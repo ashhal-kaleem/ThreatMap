@@ -1,0 +1,37 @@
+﻿row_id,best_score,best_technique,sentence
+7,0.213,T1071.001,Russian state-sponsored APT actors targeted dozens of SLTT government and aviation networks.
+13,0.535,T1078,"To detect use of compromised credentials in combination with a VPS, follow the below steps: "
+15,0.421,T1082,o Use a risk-based asset inventory strategy to determine how OT network assets are identified and evaluated for the presence of malware.
+25,0.331,T1133,Added language about Cisco VPNs being a possible initial access vector.
+28,0.226,T1685,"TECHNICAL DETAILS Initial Intrusion Karakurt does not appear to target any specific sectors, industries, or types of victims."
+32,0.335,T1486,According to industry analysis of a sample of Maui (SHA256: 5b7ecf7e9d0715f1122baf4ce745c5fcd769dee48150616753fec4d6da16e99e)— provided in Stairwell Threat Report: Maui Ransomware—the ransomware appears to be designed for manual execution [TA0002] by a remote actor.
+35,0.178,T1566.001,"Because of this assumption, the FBI, CISA, and Treasury assess North Korean state-sponsored actors are likely to continue targeting HPH Sector organizations."
+38,0.36,T1486,"Each encrypted file has a unique AES key, and each file contains a custom header with the file’s original path, allowing Maui to identify previously encrypted files."
+48,0.458,T1078,"In addition to unrecognized user accounts or accounts established to masquerade as existing accounts, the following account usernames may be associated with this activity: • Domain Admin • it_admin •"
+52,0.432,T1204.002,newdesk[.]top • symantecserver[.]co • msupdate[.]us • msupdate[.]top • gupdate[.]us • aptmirror[.]eu • buylap[.]top • winstore[.]us • tcp443[.]org • mssync[.]one • upmirror[.]top • tcp443 (subdomain) • kcp53 (subdomain) Files Malicious files observed in this activity are identified in Table 1.
+57,0.334,T1486,"Create, maintain, and exercise a basic cyber incident response plan that includes response procedures for a ransom incident."
+61,0.477,T1078,This vulnerability enables a malicious cyber actor to log in without a prompt for the user’s second authentication factor (FortiToken) when the actor changes the case of the username.
+63,0.444,T1486,"| cannot be modified, renamed, or deleted, otherwise the encrypted files cannot be recovered."
+65,0.476,T1056.001,o Refrain from requiring password changes more frequently than once per year unless a password is known or suspected to be compromised.
+70,0.453,T1021.002,This is a process where a network-wide policy is set in place to automatically disable admin accounts at the Active Directory level when the account is not in direct need.
+75,0.459,T1685,Privilege escalation and lateral movement often depend on software utilities running from the command line.
+81,0.459,T1685,Privilege escalation and lateral movement often depend on software utilities running from the command line.
+83,0.176,T1059.003,Note: The following commands were not performed in the exact order listed.
+88,0.337,T1003.001,State Information Sharing and Analysis Center (MS-ISAC) are releasing this joint CSA to disseminate known Rhysida ransomware IOCs and TTPs identified through investigations as recently as September 2023.
+91,0.249,T1041,Table 1: LockBit 3.0 Affiliate Citrix Bleed Campaign Indicator Type Fidelity Description 192.229.221[.]95 IP Low Mag.dll calls out to this IP address.
+92,0.368,T1568,"Below, are CISA developed YARA rules and an open-source rule that may be used to detect malicious activity in the Citrix NetScaler ADC and Gateway software environment."
+96,0.486,T1057,"This will aid the hunt for suspicious activity such as installing tools on the system (e.g., putty, rClone ), new account creation, log item failure, or running commands such as hostname, quser, whoami, net, and taskkill."
+101,0.582,T1555,o Store passwords in hashed format using industry-recognized password managers.
+102,0.429,T1486,"This vulnerability provides threat actors, including LockBit 3.0 ransomware affiliates, the capability to bypass MFA"
+103,0.489,T1190,"Based on widely available public exploits and evidence of active exploitation, CISA added this vulnerability to the Known Exploited Vulnerabilities (KEVs) Catalog."
+104,0.38,T1573,The following procedures can help identify potential exploitation of CVE-2023-4966 and LockBit 3.0 activity: • Search for filenames that contain tf0gYx2YI for identifying LockBit encrypted files.
+106,0.316,T1486,Threat Assessment - Black Basta Ransomware REPORTING Your organization has no obligation to respond or provide information back to FBI in response to this joint CSA.
+116,0.413,T1078,Access Management: Phishing-resistant MFA completes the same process but removes ‘people’ from the equation to help thwart social engineering scams and targeted phishing attacks that may have been successful using traditional MFA.
+118,0.245,T1082,Black Basta is considered a ransomware-as-a-service (RaaS) variant and was first identified in April 2022.
+126,0.444,T1057,The FBI is providing this information to enable improved threat actor identification and tracking of malicious cyber activity.
+127,0.303,T1486,This data is being provided for informational purposes and to enable better tracking and attribution of these actors.
+128,0.232,T1053.005,Report suspicious or malicious cyber activity to CISA via the agency’s Incident Reporting Form or its 24/7 Operations Center (report@cisa.gov) or by calling 1-844-Say-CISA (1-844-729-2472).
+130,0.318,T1486,Pay2Key Ransomware Alert - Check Point Research Reporting Your organization has no obligation to respond or provide information back to the FBI in response to this joint advisory.
+141,0.287,T1568,"The NCSC, NSA, CISA and CSE previously issued a joint report regarding the group’s targeting of organisations involved in COVID-19 vaccine development throughout 2020 using WellMess and WellMail malware."
+144,0.321,T1566.001,"As part of Microsoft's 'Advanced Auditing' functionality, Microsoft have introduced a new mailbox auditing action called 'MailItemsAccessed' which helps with investigating the compromise of email accounts."
+150,0.389,T1573,"Despite the complexity of supply chain attacks, following basic cyber security principles will make it harder for even sophisticated actors to compromise target networks."

@@ -47,7 +47,7 @@ SECURITY_STEMS = (
     "decrypt", "domain controller", "active directory", "vpn", "implant",
     "shell", "trojan", "dropper", "loader", "token", "hash", "keylog",
     "tunnel", "proxy", "webshell", "admin", "account", "server", "actor",
-    "attacker", "adversar", "scan", "traversal", "intrusion", "compromis",
+    "attacker", "adversar", "scan", "traversal", "intrusion", "compromis", "obfuscat", "evad",
 )
 
 DEFENSIVE_STARTS = {
@@ -55,6 +55,7 @@ DEFENSIVE_STARTS = {
     "enable", "ensure", "if", "implement", "keep", "limit", "maintain",
     "monitor", "patch", "prioritize", "remove", "require", "restrict",
     "review", "segment", "test", "update", "use", "verify",
+    "check", "conduct", "do", "follow", "properly", "scan",
 }
 
 ADVICE_PATTERN = re.compile(
@@ -65,7 +66,9 @@ ADVICE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 META_PATTERN = re.compile(
-    r"\b(sections? below|table \d+ shows|the following table|this advisory|this report)\b",
+    r"\b(sections? below|table \d+ shows|the following table|this advisory|this report"
+    r"|this technical analysis|malware analysis report|co-?authored"
+    r"|joint cybersecurity advisory|summary description)\b",
     re.IGNORECASE,
 )
 REFERENCE_MARKER = re.compile(r"\[\d{1,3}\]|\bwww\.", re.IGNORECASE)

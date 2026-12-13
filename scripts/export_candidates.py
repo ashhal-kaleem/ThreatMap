@@ -34,9 +34,8 @@ def main():
         rejected = [r for r in records if not r["passes_filter"]]
         print(f"{pdf_path.name} | sentences={len(records)} | passed={len(passed)}")
 
-        half = SAMPLE_PER_REPORT // 2
-        chosen = rng.sample(passed, min(half, len(passed)))
-        chosen += rng.sample(rejected, min(half, len(rejected)))
+        chosen = rng.sample(passed, min(10, len(passed)))
+        chosen += rng.sample(rejected, min(5, len(rejected)))
         rng.shuffle(chosen)
         for record in chosen:
             rows.append(

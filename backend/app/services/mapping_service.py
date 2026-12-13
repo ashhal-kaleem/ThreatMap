@@ -8,7 +8,7 @@ from backend.app.services.behavior_service import BehaviorSentence
 from backend.attck.loader import load_techniques, technique_embedding_text
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-DEFAULT_THRESHOLD = 0.45
+DEFAULT_THRESHOLD = 0.40
 BATCH_SIZE = 64
 
 
