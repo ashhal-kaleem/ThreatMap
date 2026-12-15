@@ -138,3 +138,5 @@ eval/*.json
 !eval/test_data/**
 
 
+data/reports/
+data/enterprise-attack.json
