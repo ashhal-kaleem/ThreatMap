@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.database import Base, engine
-from backend.app.routers import reports
+from backend.app.routers import behavior, reports
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,6 +40,7 @@ app.add_middleware(
 
 # Register routers
 app.include_router(reports.router)
+app.include_router(behavior.router)
 
 
 @app.get("/health", tags=["system"])
