@@ -111,11 +111,11 @@ export function groupIndicators(rawIocs = []) {
 export function reportFromResults(data) {
   const title = cleanFileName(data.file_name);
   const indicators = groupIndicators(data.iocs || []);
+  
   // Count unique indicators (not per-page rows) so cards match the table.
   const counts = emptyCounts();
   for (const ind of indicators) if (ind.type in counts) counts[ind.type] += 1;
-  // Backend does not produce ATT&CK mappings yet; only pass through entries the view can render.
-  const mappings = (Array.isArray(data.mappings) ? data.mappings : []).filter((m) => m && m.techniqueId);
+  const behavior = loadBehavior(data.report_id);
   return {
     id: data.report_id,
     isDemo: false,
@@ -132,8 +132,8 @@ export function reportFromResults(data) {
     counts,
     percentages: buildPercentages(counts),
     indicators,
-    attackMappings: mappings,
-    abstentions: [],
+        attackMappings: behavior.attackMappings,
+    abstentions: behavior.abstentions,
     aiAnalysis: data.ai_analysis || null,
   };
 }
@@ -161,4 +161,58 @@ export function reportFromListItem(item) {
     abstentions: [],
     aiAnalysis: null,
   };
+}
+// ---- Behavior / ATT&CK mapping (from POST /reports/behavior-analysis) ----
+const BEHAVIOR_KEY = 'threatmap_behavior_';
+
+function confidenceLabel(score) {
+  if (score >= 0.55) return 'HIGH';
+  if (score >= 0.45) return 'MED';
+  return 'LOW';
+}
+
+export function mapBehaviorResponse(data) {
+  const attackMappings = [];
+  const abstentions = [];
+  (data?.mappings || []).forEach((m, idx) => {
+    if (m.abstained || !m.technique_id) {
+      abstentions.push({
+        id: `abs-${idx}`,
+        sourcePage: m.source_page,
+        sentence: m.sentence,
+        reason: `Best match similarity ${(m.similarity ?? 0).toFixed(2)} is below the ${data.threshold ?? 0.4} threshold.`,
+      });
+      return;
+    }
+    attackMappings.push({
+      id: `map-${idx}`,
+      techniqueId: m.technique_id,
+      techniqueName: m.technique_name,
+      score: m.similarity ?? 0,
+      confidence: confidenceLabel(m.similarity ?? 0),
+      tactic: m.tactic || 'N/A',
+      sourcePage: m.source_page,
+      evidenceSentence: m.sentence,
+      mitigations: (m.recommendations || []).map((r) => ({
+        id: r.mitigation_id,
+        name: r.name,
+        description: r.usage_description || r.description,
+      })),
+    });
+  });
+  return { attackMappings, abstentions };
+}
+
+export function saveBehavior(reportId, mapped) {
+  try {
+    localStorage.setItem(BEHAVIOR_KEY + reportId, JSON.stringify(mapped));
+  } catch { /* storage unavailable */ }
+}
+
+export function loadBehavior(reportId) {
+  try {
+    const raw = localStorage.getItem(BEHAVIOR_KEY + reportId);
+    if (raw) return JSON.parse(raw);
+  } catch { /* ignore */ }
+  return { attackMappings: [], abstentions: [] };
 }

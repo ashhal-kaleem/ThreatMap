@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { DEFAULT_MAX_UPLOAD_MB } from '../config';
 import { apiFetch } from '../lib/api';
+import { mapBehaviorResponse, saveBehavior } from '../lib/reportMapper';
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -70,6 +71,17 @@ export default function AnalyzeModal({
           (statusInfo && statusInfo.error_msg) ||
             'The PDF was uploaded but text extraction failed. It may be scanned, encrypted, or corrupted.',
         );
+      }
+
+            // Step 4: ATT&CK semantic mapping. A failure here must not block the IOC results.
+      setCurrentStepIndex(3);
+      try {
+        const bf = new FormData();
+        bf.append('file', file);
+        const behavior = await apiFetch('/reports/behavior-analysis', { method: 'POST', body: bf });
+        saveBehavior(data.report_id, mapBehaviorResponse(behavior));
+      } catch (behaviorErr) {
+        console.warn('ATT&CK mapping failed:', behaviorErr);
       }
 
       setCurrentStepIndex(PIPELINE_STEPS.length - 1);

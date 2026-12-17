@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 export default function AttackMappingView({ mappings = [], abstentions = [] }) {
   const [expandedMitigations, setExpandedMitigations] = useState({
-    'T1059.001': true, // First expanded by default for showcase
+    'map-0': true, // first card expanded by default
   });
 
   const toggleMitigations = (id) => {
@@ -14,23 +14,24 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
 
   const getConfidenceBadge = (confidence, score) => {
     const c = (confidence || '').toUpperCase();
+    const s = Number(score) || 0;
     if (c === 'HIGH') {
       return (
         <span className="conf-badge conf-high">
-          <span className="conf-dots">●●●●</span> HIGH ({score.toFixed(2)})
+          <span className="conf-dots">●●●●</span> HIGH ({s.toFixed(2)})
         </span>
       );
     }
     if (c === 'MED') {
       return (
         <span className="conf-badge conf-med">
-          <span className="conf-dots">●●●○</span> MED ({score.toFixed(2)})
+          <span className="conf-dots">●●●○</span> MED ({s.toFixed(2)})
         </span>
       );
     }
     return (
       <span className="conf-badge conf-low">
-        <span className="conf-dots">●●○○</span> LOW ({score.toFixed(2)})
+        <span className="conf-dots">●●○○</span> LOW ({s.toFixed(2)})
       </span>
     );
   };
@@ -42,7 +43,7 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
         <span className="meta-highlight">{mappings.length} techniques mapped</span>
         <span className="meta-sep">·</span>
         <span className="meta-abstain">{abstentions.length} abstentions recorded</span>
-        <span className="meta-note">(strict threshold: 0.55 cosine similarity)</span>
+        <span className="meta-note">(threshold: 0.40 cosine similarity)</span>
       </div>
 
       <div className="mapping-cards-container">
@@ -54,9 +55,9 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
 
         {/* Semantic Technique Mappings */}
         {mappings.map((item) => {
-          const isExpanded = expandedMitigations[item.techniqueId];
+          const isExpanded = expandedMitigations[item.id];
           return (
-            <div key={item.techniqueId} className="mapping-card">
+            <div key={item.id} className="mapping-card">
               <div className="mapping-card-header">
                 <div className="technique-id-line">
                   <span className="technique-id mono-val">{item.techniqueId}</span>
@@ -90,7 +91,7 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
                   <button
                     type="button"
                     className="mitigations-toggle-btn"
-                    onClick={() => toggleMitigations(item.techniqueId)}
+                    onClick={() => toggleMitigations(item.id)}
                   >
                     <span className="mitigation-chevron">
                       {isExpanded ? '▾' : '▸'}
@@ -103,7 +104,7 @@ export default function AttackMappingView({ mappings = [], abstentions = [] }) {
                   {isExpanded && (
                     <div className="mitigations-list">
                       {item.mitigations.map((m) => (
-                        <div key={m.id} className="mitigation-item">
+                        <div key={`${item.id}-${m.id}`} className="mitigation-item">
                           <div className="mitigation-item-header">
                             <span className="mitigation-id mono-val">{m.id}</span>
                             <span className="mitigation-name">· {m.name}</span>
