@@ -5,7 +5,12 @@ Strictly adheres to architecture.md Section 4 Database Schema.
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
+
+
+def utcnow() -> datetime:
+    """Timezone-aware UTC now (replaces deprecated datetime.utcnow)."""
+    return datetime.now(timezone.utc)
 from sqlalchemy import (
     Boolean,
     Column,
@@ -37,7 +42,7 @@ class Report(Base):
     page_count = Column(Integer, nullable=True)
     status = Column(String(32), nullable=False, default="pending")  # pending | processing | complete | failed
     error_msg = Column(Text, nullable=True)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
 
     # Relationships with cascade delete
     pages = relationship("ReportPage", back_populates="report", cascade="all, delete-orphan")
@@ -136,7 +141,7 @@ class Mapping(Base):
     technique_id = Column(String(64), ForeignKey("attack_techniques.technique_id", ondelete="RESTRICT"), nullable=True)
     similarity = Column(Float, nullable=False)
     confidence_ok = Column(Boolean, nullable=False)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
 
     report = relationship("Report", back_populates="mappings")
     sentence = relationship("BehaviorSentence", back_populates="mappings")
@@ -154,8 +159,8 @@ class ReportAIAnalysis(Base):
     tips = Column(JSON, nullable=False)  # List of strings
     source_hash = Column(Text, nullable=False)
     prompt_version = Column(String(32), nullable=False, default="v1")
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+    updated_at = Column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
     report = relationship("Report", back_populates="ai_analyses")
 

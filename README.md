@@ -107,14 +107,14 @@ python -m venv venv
 source venv/bin/activate
 
 # Install backend dependencies
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt
 ```
 
 ### Step 3: Run Unit & Integration Tests
 ```bash
 python -m pytest -v
 ```
-All backend unit, integration, and E2E tests should pass (102 at the time of writing).
+All backend unit, integration, and E2E tests should pass (104 at the time of writing).
 
 ### Step 4: Run FastAPI Backend Server
 ```bash
@@ -152,6 +152,21 @@ npm test       # Vitest component + helper tests
 ```
 
 ---
+
+## Production hardening
+
+- **No authentication (by design):** local single-analyst tool with no
+  key setup. Do not expose it to untrusted networks without adding auth
+  and tenant authorization first.
+- **Asynchronous pipeline:** upload returns `processing` immediately and
+  extraction runs as a background task; clients poll
+  `GET /reports/{id}/status`.
+- **Rate limiting:** per-client-IP limits (`RATE_LIMIT_PER_MINUTE`,
+  stricter `UPLOAD_RATE_LIMIT_PER_MINUTE`) return `429` with `Retry-After`.
+- **Retention:** stored PDFs older than `UPLOAD_RETENTION_DAYS` (default
+  14) are purged at startup and after each upload; report/IOC rows remain.
+- **No silent demo data:** bundled sample reports appear only with
+  `VITE_DEMO_MODE=true`; otherwise a backend outage shows an empty state.
 
 ## 4. API Endpoints Specification
 

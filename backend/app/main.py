@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.config import APP_VERSION, CORS_ORIGINS, MAX_UPLOAD_SIZE_MB
+from backend.app.security import RateLimitMiddleware
+from backend.app.services.retention import purge_expired_uploads
 from backend.app.database import Base, engine
 from backend.app.routers import reports
 
@@ -19,6 +21,9 @@ logging.basicConfig(
 # Auto-create tables for SQLite / local development if not already present
 Base.metadata.create_all(bind=engine)
 
+# Enforce the upload retention TTL at startup (also swept after uploads)
+purge_expired_uploads()
+
 app = FastAPI(
     title="ThreatMap Lite API",
     description="Deterministic PDF & IOC Intelligence and Threat Extraction API",
@@ -29,10 +34,12 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type"],
 )
+
+app.add_middleware(RateLimitMiddleware)
 
 # Register routers
 app.include_router(reports.router)

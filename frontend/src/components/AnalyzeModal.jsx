@@ -63,7 +63,19 @@ export default function AnalyzeModal({
         body: formData,
       });
 
-      // The backend returns 201 even when extraction fails; surface that as an error
+      // Upload is asynchronous: poll status until complete/failed (3 min cap).
+      let status = data.status;
+      for (let i = 0; status === 'processing' && i < 90; i += 1) {
+        await new Promise((resolve) => { setTimeout(resolve, 2000); });
+        const info = await apiFetch(`/reports/${data.report_id}/status`);
+        status = info.status;
+        if (status === 'failed') data.status = 'failed';
+      }
+      if (status === 'processing') {
+        throw new Error('Analysis is taking longer than expected; check History shortly.');
+      }
+
+      // Extraction failure surfaces as an error, not a silent empty report
       if (data.status === 'failed') {
         const statusInfo = await apiFetch(`/reports/${data.report_id}/status`).catch(() => null);
         throw new Error(
