@@ -706,3 +706,27 @@ def test_slip_io_apex_filtered_but_subdomain_kept():
     domains = {i["value"] for i in _extract("Used slip[.]io and 1-2-3-4.slip[.]io for C2") if i["type"] == "domain"}
     assert "slip.io" not in domains
     assert "1-2-3-4.slip.io" in domains
+
+
+def test_missing_space_after_sentence_period_does_not_corrupt_domain_or_url():
+    # Regression: 'evil-domain[.]com.It' must not extract 'evil-domain.com.it' ('.it' TLD),
+    # and 'evil-domain.com.The' must still extract 'evil-domain.com'.
+    iocs = _extract(
+        "Beaconed to evil-domain[.]com.It downloads malware.\n"
+        "Also contacted bad-actor.com.The actor staged tools.\n"
+        "Fetched hxxps://drop-host[.]org.It ran locally.\n"
+        "See cisa.gov.It states guidance and readme.txt.It notes paths.\n"
+    )
+    domains = {i["value"] for i in iocs if i["type"] == "domain"}
+    urls = {i["value"] for i in iocs if i["type"] == "url"}
+    assert domains == {"evil-domain.com", "bad-actor.com", "drop-host.org"}
+    assert urls == {"https://drop-host.org"}
+
+
+def test_legitimate_multilabel_and_uppercase_tlds_preserved():
+    domains = {
+        i["value"]
+        for i in _extract("Legit domains portal.gov.it, PORTAL.GOV.IT, and Example.Co.Uk")
+        if i["type"] == "domain"
+    }
+    assert domains == {"portal.gov.it", "example.co.uk"}
