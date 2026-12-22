@@ -1,0 +1,87 @@
+{
+  "compounds": [
+    {
+      "configurations": [
+        "Backend: FastAPI",
+        "Frontend: Chrome"
+      ],
+      "name": "Full Stack: Backend + Frontend",
+      "stopAll": true
+    }
+  ],
+  "configurations": [
+    {
+      "args": [
+        "backend.app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": true,
+      "module": "uvicorn",
+      "name": "Backend: FastAPI",
+      "request": "launch",
+      "stopOnEntry": false,
+      "subProcess": true,
+      "type": "debugpy"
+    },
+    {
+      "name": "Frontend: Chrome",
+      "preLaunchTask": "Frontend: Vite dev server",
+      "request": "launch",
+      "sourceMaps": true,
+      "type": "chrome",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}/frontend"
+    },
+    {
+      "name": "Frontend: Edge",
+      "preLaunchTask": "Frontend: Vite dev server",
+      "request": "launch",
+      "sourceMaps": true,
+      "type": "msedge",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}/frontend"
+    },
+    {
+      "args": [
+        "-v",
+        "tests"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": true,
+      "module": "pytest",
+      "name": "Backend: pytest",
+      "request": "launch",
+      "stopOnEntry": false,
+      "subProcess": true,
+      "type": "debugpy"
+    },
+    {
+      "args": [
+        "run"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}/frontend",
+      "internalConsoleOptions": "neverOpen",
+      "name": "Frontend: Vitest",
+      "program": "${workspaceFolder}/frontend/node_modules/vitest/vitest.mjs",
+      "request": "launch",
+      "skipFiles": [
+        "<node_internals>/**"
+      ],
+      "type": "node"
+    }
+  ],
+  "version": "0.2.0"
+}
