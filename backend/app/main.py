@@ -11,7 +11,7 @@ from backend.app.config import APP_VERSION, CORS_ORIGINS, MAX_UPLOAD_SIZE_MB
 from backend.app.security import RateLimitMiddleware
 from backend.app.services.retention import purge_expired_uploads
 from backend.app.database import Base, engine
-from backend.app.routers import reports
+from backend.app.routers import behavior, reports
 
 logging.basicConfig(
     level=logging.INFO,
@@ -43,6 +43,7 @@ app.add_middleware(RateLimitMiddleware)
 
 # Register routers
 app.include_router(reports.router)
+app.include_router(behavior.router)
 
 
 @app.get("/health", tags=["system"])
