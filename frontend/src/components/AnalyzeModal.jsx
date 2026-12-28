@@ -10,7 +10,6 @@ const PIPELINE_STEPS = [
   'Text Extraction (Page-by-page via PyMuPDF)',
   'Deterministic Regex IOC Extraction & Refanging',
   'ATT&CK Semantic Mapping & Mitigations',
-  'Supplementary AI Summary & Tips (Gemini)',
   'Finalization & Complete',
 ];
 
@@ -52,7 +51,7 @@ export default function AnalyzeModal({
 
     setSelectedFileName(file.name);
     setIsProcessing(true);
-    setCurrentStepIndex(1); // Upload & Integrity Check
+    setCurrentStepIndex(0); // Upload & Integrity Check
     setErrorMessage(null);
 
     const formData = new FormData();
@@ -64,6 +63,7 @@ export default function AnalyzeModal({
         body: formData,
       });
 
+      setCurrentStepIndex(1); // Text extraction + IOC pipeline
       // Upload is asynchronous: poll status until complete/failed (3 min cap).
       let status = data.status;
       for (let i = 0; status === 'processing' && i < 90; i += 1) {
@@ -85,7 +85,7 @@ export default function AnalyzeModal({
         );
       }
 
-            // Step 4: ATT&CK semantic mapping. A failure here must not block the IOC results.
+      // Step 4: ATT&CK semantic mapping. A failure here must not block the IOC results.
       setCurrentStepIndex(3);
       try {
         const bf = new FormData();
@@ -204,7 +204,7 @@ export default function AnalyzeModal({
             <div className="pipeline-stepper-view">
               <div className="stepper-header">
                 <h4>Analyzing Report: <span className="mono-val">{selectedFileName}</span></h4>
-                <span className="stepper-duration-est">Estimated time: 3–6 seconds</span>
+                <span className="stepper-duration-est">Time depends on PDF size and first model load</span>
               </div>
 
               <div className="stepper-steps-list">

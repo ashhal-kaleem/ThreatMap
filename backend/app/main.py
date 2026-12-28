@@ -9,8 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.config import APP_VERSION, CORS_ORIGINS, MAX_UPLOAD_SIZE_MB
 from backend.app.security import RateLimitMiddleware
-from backend.app.services.retention import purge_expired_uploads
+from sqlalchemy import inspect, text
+
 from backend.app.database import Base, engine
+from backend.app.services.retention import purge_expired_uploads
 from backend.app.routers import behavior, reports
 
 logging.basicConfig(
@@ -20,6 +22,23 @@ logging.basicConfig(
 
 # Auto-create tables for SQLite / local development if not already present
 Base.metadata.create_all(bind=engine)
+
+
+def _ensure_ioc_provenance_columns() -> None:
+    """Add IOC provenance columns to databases created before they existed."""
+    columns = {column["name"] for column in inspect(engine).get_columns("iocs")}
+    additions = {
+        "raw_value": "ALTER TABLE iocs ADD COLUMN raw_value TEXT",
+        "refanged": "ALTER TABLE iocs ADD COLUMN refanged BOOLEAN DEFAULT FALSE",
+    }
+    missing = [statement for name, statement in additions.items() if name not in columns]
+    if missing:
+        with engine.begin() as connection:
+            for statement in missing:
+                connection.execute(text(statement))
+
+
+_ensure_ioc_provenance_columns()
 
 # Enforce the upload retention TTL at startup (also swept after uploads)
 purge_expired_uploads()

@@ -77,6 +77,8 @@ def process_report_pipeline(report_id: str, saved_path: Path, db: Session):
                 report_id=report.id,
                 ioc_type=item["type"],
                 ioc_value=item["value"],
+                raw_value=item.get("raw_value"),
+                refanged=bool(item.get("refanged")),
                 source_page=item["source_page"],
                 evidence=item["evidence"],
             )
@@ -226,6 +228,8 @@ def get_report_iocs(report_id: str, db: Session = Depends(get_db)):
         IOCResponse(
             type=ioc.ioc_type,
             value=ioc.ioc_value,
+            raw_value=ioc.raw_value,
+            refanged=bool(ioc.refanged),
             source_page=ioc.source_page,
             evidence=ioc.evidence,
         )
@@ -253,16 +257,18 @@ def get_report_results(report_id: str, db: Session = Depends(get_db)):
         IOCResponse(
             type=ioc.ioc_type,
             value=ioc.ioc_value,
+            raw_value=ioc.raw_value,
+            refanged=bool(ioc.refanged),
             source_page=ioc.source_page,
             evidence=ioc.evidence,
         )
         for ioc in iocs
     ]
 
-    # Compute summary counts per IOC type
+    # Summary counts unique indicators, not per-page occurrences.
     ioc_summary: dict[str, int] = {}
-    for ioc in ioc_list:
-        ioc_summary[ioc.type] = ioc_summary.get(ioc.type, 0) + 1
+    for ioc_type, _value in {(ioc.type, ioc.value) for ioc in ioc_list}:
+        ioc_summary[ioc_type] = ioc_summary.get(ioc_type, 0) + 1
 
     return ReportResultsResponse(
         report_id=report.id,
@@ -283,7 +289,11 @@ def list_reports(db: Session = Depends(get_db)):
     reports = db.query(Report).order_by(Report.created_at.desc()).all()
     items = []
     for r in reports:
-        ioc_count = db.query(IOC).filter(IOC.report_id == r.id).count()
+        occurrences = db.query(IOC).filter(IOC.report_id == r.id).all()
+        unique_iocs = {(ioc.ioc_type, ioc.ioc_value) for ioc in occurrences}
+        refanged_iocs = {
+            (ioc.ioc_type, ioc.ioc_value) for ioc in occurrences if ioc.refanged
+        }
         items.append(
             ReportListItem(
                 id=r.id,
@@ -291,7 +301,8 @@ def list_reports(db: Session = Depends(get_db)):
                 page_count=r.page_count,
                 status=r.status,
                 created_at=r.created_at,
-                ioc_count=ioc_count,
+                ioc_count=len(unique_iocs),
+                refanged_count=len(refanged_iocs),
             )
         )
     return items

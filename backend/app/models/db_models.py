@@ -76,6 +76,8 @@ class IOC(Base):
     report_id = Column(String(36), ForeignKey("reports.id", ondelete="CASCADE"), nullable=False, index=True)
     ioc_type = Column(String(32), nullable=False)  # ipv4 | domain | url | md5 | sha1 | sha256 | cve
     ioc_value = Column(Text, nullable=False)
+    raw_value = Column(Text, nullable=True)
+    refanged = Column(Boolean, nullable=False, default=False)
     source_page = Column(Integer, nullable=False)
     evidence = Column(Text, nullable=False)
 

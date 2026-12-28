@@ -24,6 +24,8 @@ class IOCResponse(BaseModel):
 
     type: str  # ipv4 | domain | url | md5 | sha1 | sha256 | cve
     value: str
+    raw_value: Optional[str] = None
+    refanged: bool = False
     source_page: int
     evidence: str
 
@@ -48,3 +50,4 @@ class ReportListItem(BaseModel):
     status: str
     created_at: datetime
     ioc_count: int = 0
+    refanged_count: int = 0

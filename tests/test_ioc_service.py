@@ -187,11 +187,11 @@ def test_page_text_backward_compatibility():
     assert iocs2[0]["value"] == "185.141.63.20"
 
 
-def test_deduplication_across_pages():
+def test_occurrences_are_kept_once_per_page_with_provenance():
     pages = [
         {
             "page_number": 1,
-            "page_text": "Initial discovery of C2 domain: bad-actor[.]com",
+            "page_text": "Initial discovery of C2 domain: bad-actor[.]com and IP 185[.]220.101.47",
         },
         {
             "page_number": 2,
@@ -200,10 +200,14 @@ def test_deduplication_across_pages():
     ]
     iocs = extract_iocs(pages)
     domains = [i for i in iocs if i["type"] == "domain" and i["value"] == "bad-actor.com"]
+    ips = [i for i in iocs if i["type"] == "ipv4" and i["value"] == "185.220.101.47"]
 
-    # Must be deduplicated to exactly one entry, preserving the first occurrence page
-    assert len(domains) == 1
-    assert domains[0]["source_page"] == 1
+    assert [(item["source_page"], item["raw_value"], item["refanged"]) for item in domains] == [
+        (1, "bad-actor[.]com", True),
+        (2, "bad-actor.com", False),
+    ]
+    assert ips[0]["raw_value"] == "185[.]220.101.47"
+    assert ips[0]["refanged"] is True
 
 
 def test_defanged_url_path_domain_masking():

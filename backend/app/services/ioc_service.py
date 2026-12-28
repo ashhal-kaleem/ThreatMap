@@ -53,6 +53,8 @@ class PageText(TypedDict):
 class ExtractedIOC(TypedDict):
     type: str         # 'ipv4' | 'domain' | 'url' | 'md5' | 'sha1' | 'sha256' | 'cve'
     value: str        # Normalized, refanged value (e.g. 1.1.1.1, https://evil.com)
+    raw_value: str    # Indicator exactly as written in the report
+    refanged: bool    # True when raw_value used defanged notation
     source_page: int  # Source page number
     evidence: str     # Surrounding sentence or context snippet
 
@@ -220,6 +222,31 @@ def normalize_defanged(text: str) -> str:
     s = re.sub(r"\[at\]|\(at\)|\[@\]|\(@\)", "@", s, flags=re.IGNORECASE)
 
     return s
+
+
+_DEFANGED_MARKER = re.compile(
+    r"hxxps?|\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\[:\]|\(:\)|\[at\]|\(at\)|\[@\]|\(@\)",
+    re.IGNORECASE,
+)
+
+
+def is_defanged(raw_value: str) -> bool:
+    """Return True when an indicator was written with defanged notation."""
+    return bool(_DEFANGED_MARKER.search(raw_value or ""))
+
+
+def raw_ipv4_occurrence(line: str, ip_value: str) -> str:
+    """Recover the as-written IPv4 token, including defanged dot separators."""
+    separator = r"(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\.)"
+    pattern = separator.join(re.escape(octet) for octet in ip_value.split("."))
+    match = re.search(pattern, line, re.IGNORECASE)
+    return match.group(0) if match else ip_value
+
+
+def raw_url_host(raw_url: str) -> str:
+    """Return the host portion of a raw URL without scheme/path punctuation."""
+    match = re.match(r"(?:https?|hxxps?)(?:\[:\]|:)?//([^/:\s?#]+)", raw_url, re.IGNORECASE)
+    return match.group(1).rstrip(".,;:)'\"]}>" ) if match else raw_url
 
 
 def is_reference_domain(domain_str: str) -> bool:
@@ -680,10 +707,35 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
         pages: List of dicts with 'page_number' and 'page_text' (or 'text').
         
     Returns:
-        List of dicts: {"type": str, "value": str, "source_page": int, "evidence": str}
+        List of dicts with type, normalized value, raw value, refanged flag,
+        source page, and evidence. Repeated indicators are kept once per page
+        so the UI can show every source page without duplicate rows per page.
     """
     extracted_iocs: list[ExtractedIOC] = []
-    seen_iocs: set[tuple[str, str]] = set()
+    seen_iocs: dict[tuple[str, str, int], ExtractedIOC] = {}
+
+    def add_ioc(ioc_type: str, value: str, raw_value: str, source_page: int, evidence: str) -> None:
+        key = (ioc_type, value, source_page)
+        refanged = is_defanged(raw_value)
+        existing = seen_iocs.get(key)
+        if existing is not None:
+            # Prefer the defanged occurrence as provenance when the same
+            # indicator appears both ways on one page.
+            if refanged and not existing["refanged"]:
+                existing["raw_value"] = raw_value
+                existing["refanged"] = True
+                existing["evidence"] = evidence
+            return
+        item: ExtractedIOC = {
+            "type": ioc_type,
+            "value": value,
+            "raw_value": raw_value,
+            "refanged": refanged,
+            "source_page": source_page,
+            "evidence": evidence,
+        }
+        seen_iocs[key] = item
+        extracted_iocs.append(item)
 
     for page_entry in pages:
         page_num = page_entry.get("page_number", 1)
@@ -706,60 +758,28 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
             for match in CVE_PATTERN.finditer(normalized_line):
                 raw_cve = match.group(0)
                 cve_val = normalize_cve(raw_cve)
-                key = ("cve", cve_val)
-                if key not in seen_iocs:
-                    seen_iocs.add(key)
-                    extracted_iocs.append({
-                        "type": "cve",
-                        "value": cve_val,
-                        "source_page": page_num,
-                        "evidence": extract_evidence_snippet(line, raw_cve),
-                    })
+                add_ioc("cve", cve_val, raw_cve, page_num, extract_evidence_snippet(line, raw_cve))
 
             # 2. Extract SHA256 hashes (64 hex characters)
             for match in SHA256_PATTERN.finditer(normalized_line):
                 sha256_val = match.group(0).lower()
                 if len(set(sha256_val)) <= 1:
                     continue  # Ignore trivial runs like 000000000...
-                key = ("sha256", sha256_val)
-                if key not in seen_iocs:
-                    seen_iocs.add(key)
-                    extracted_iocs.append({
-                        "type": "sha256",
-                        "value": sha256_val,
-                        "source_page": page_num,
-                        "evidence": extract_evidence_snippet(line, match.group(0)),
-                    })
+                add_ioc("sha256", sha256_val, match.group(0), page_num, extract_evidence_snippet(line, match.group(0)))
 
             # 3. Extract SHA1 hashes (40 hex characters)
             for match in SHA1_PATTERN.finditer(normalized_line):
                 sha1_val = match.group(0).lower()
                 if len(set(sha1_val)) <= 1:
                     continue
-                key = ("sha1", sha1_val)
-                if key not in seen_iocs:
-                    seen_iocs.add(key)
-                    extracted_iocs.append({
-                        "type": "sha1",
-                        "value": sha1_val,
-                        "source_page": page_num,
-                        "evidence": extract_evidence_snippet(line, match.group(0)),
-                    })
+                add_ioc("sha1", sha1_val, match.group(0), page_num, extract_evidence_snippet(line, match.group(0)))
 
             # 4. Extract MD5 hashes (32 hex characters)
             for match in MD5_PATTERN.finditer(normalized_line):
                 md5_val = match.group(0).lower()
                 if len(set(md5_val)) <= 1:
                     continue
-                key = ("md5", md5_val)
-                if key not in seen_iocs:
-                    seen_iocs.add(key)
-                    extracted_iocs.append({
-                        "type": "md5",
-                        "value": md5_val,
-                        "source_page": page_num,
-                        "evidence": extract_evidence_snippet(line, match.group(0)),
-                    })
+                add_ioc("md5", md5_val, match.group(0), page_num, extract_evidence_snippet(line, match.group(0)))
 
             # 5. Extract URLs
             line_urls_for_masking = []
@@ -812,26 +832,10 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
                         context = " ".join(context_lines)
                         if is_reference_url(norm_url, host, raw_match, context, line):
                             continue
-                        key = ("url", norm_url)
-                        if key not in seen_iocs:
-                            seen_iocs.add(key)
-                            extracted_iocs.append({
-                                "type": "url",
-                                "value": norm_url,
-                                "source_page": page_num,
-                                "evidence": extract_evidence_snippet(combined_evidence, raw_match),
-                            })
+                        add_ioc("url", norm_url, raw_match.rstrip(".,;:)'\"]}>" ), page_num, extract_evidence_snippet(combined_evidence, raw_match))
                         # Also register host as a domain IOC if it's a domain and not a hosting platform or reference domain
                         if is_valid_domain(host) and not is_platform_hosting_domain(host):
-                            d_key = ("domain", host)
-                            if d_key not in seen_iocs:
-                                seen_iocs.add(d_key)
-                                extracted_iocs.append({
-                                    "type": "domain",
-                                    "value": host,
-                                    "source_page": page_num,
-                                    "evidence": extract_evidence_snippet(combined_evidence, raw_match),
-                                })
+                            add_ioc("domain", host, raw_url_host(raw_match), page_num, extract_evidence_snippet(combined_evidence, raw_match))
 
             # 6. Extract IPv4 addresses (excluding version numbers and User-Agent strings)
             for match in IPV4_PATTERN.finditer(normalized_line):
@@ -841,15 +845,8 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
                     and not is_version_or_ua_ip(match.span(), normalized_line, prev_line)
                     and not is_network_range_ip(match.span(), normalized_line)
                 ):
-                    key = ("ipv4", ip_val)
-                    if key not in seen_iocs:
-                        seen_iocs.add(key)
-                        extracted_iocs.append({
-                            "type": "ipv4",
-                            "value": ip_val,
-                            "source_page": page_num,
-                            "evidence": extract_evidence_snippet(line, ip_val),
-                        })
+                    raw_ip = raw_ipv4_occurrence(line, ip_val)
+                    add_ioc("ipv4", ip_val, raw_ip, page_num, extract_evidence_snippet(line, raw_ip))
 
             # 7. Extract Domains
             # Mask out URL path components from domain search to avoid matching path segments like /file.domain.org
@@ -871,15 +868,7 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
                 wrap_tail_span = (len(stripped) - tail_len, len(stripped))
                 norm_domain = normalize_defanged(joined_raw).lower().strip(".")
                 wrapped_head = head
-                key = ("domain", norm_domain)
-                if key not in seen_iocs:
-                    seen_iocs.add(key)
-                    extracted_iocs.append({
-                        "type": "domain",
-                        "value": norm_domain,
-                        "source_page": page_num,
-                        "evidence": extract_evidence_snippet(f"{line.strip()} {next_line.strip()}", joined_raw),
-                    })
+                add_ioc("domain", norm_domain, joined_raw, page_num, extract_evidence_snippet(f"{line.strip()} {next_line.strip()}", joined_raw))
 
             for match in DOMAIN_PATTERN.finditer(domain_search_line):
                 # Skip the partial fragment that is the tail of a wrapped domain (handled in 7a)
@@ -897,15 +886,7 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
                     and not is_method_call(domain_span, domain_search_line)
                     and not is_email_local_part(domain_span, domain_search_line)
                 ):
-                    key = ("domain", norm_domain)
-                    if key not in seen_iocs:
-                        seen_iocs.add(key)
-                        extracted_iocs.append({
-                            "type": "domain",
-                            "value": norm_domain,
-                            "source_page": page_num,
-                            "evidence": extract_evidence_snippet(line, raw_domain),
-                        })
+                    add_ioc("domain", norm_domain, raw_domain, page_num, extract_evidence_snippet(line, raw_domain))
 
             prev_line = line
 

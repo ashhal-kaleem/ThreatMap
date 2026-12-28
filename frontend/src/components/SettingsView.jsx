@@ -2,7 +2,6 @@ import { useState } from 'react';
 
 export default function SettingsView({ backendOnline }) {
   const [similarityThreshold, setSimilarityThreshold] = useState(0.55);
-  const [autoRefang, setAutoRefang] = useState(true);
 
   return (
     <div className="settings-page-view">
@@ -69,24 +68,6 @@ export default function SettingsView({ backendOnline }) {
           <div className="settings-secure-note" style={{ background: '#12151f', border: '1px solid #1f2538', borderRadius: '6px', padding: '0.75rem 1rem', fontSize: '0.8rem', color: '#8b92a7' }}>
             🔒 <strong>Secure Credential Policy:</strong> API keys are never stored in client-side bundles or browser storage. To enable dynamic Gemini analysis, set <code>GEMINI_API_KEY</code> in your private local <code>backend/.env</code> file.
           </div>
-        </div>
-
-        {/* Deterministic Refanging */}
-        <div className="settings-card">
-          <div className="settings-card-header">
-            <h3>Automatic Indicator Refanging</h3>
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={autoRefang}
-                onChange={(e) => setAutoRefang(e.target.checked)}
-              />
-              <span className="slider round" />
-            </label>
-          </div>
-          <p className="settings-desc">
-            Automatically refangs defanged artifacts (e.g. <code>hxxp</code> &rarr; <code>http</code>, <code>[.]</code> &rarr; <code>.</code>) while preserving the original verbatim text in the provenance record.
-          </p>
         </div>
       </div>
     </div>

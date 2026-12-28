@@ -54,8 +54,20 @@ export function groupIndicators(rawIocs = []) {
     const key = `${ioc.type}|${ioc.value}`;
     let g = groups.get(key);
     if (!g) {
-      g = { type: ioc.type, value: ioc.value, hits: 0, pages: new Set(), evidence: [] };
+      g = {
+        type: ioc.type,
+        value: ioc.value,
+        asWritten: ioc.raw_value || ioc.value,
+        refanged: Boolean(ioc.refanged),
+        hits: 0,
+        pages: new Set(),
+        evidence: [],
+      };
       groups.set(key, g);
+    } else if (ioc.refanged && !g.refanged) {
+      // Prefer a defanged occurrence as the as-written provenance.
+      g.asWritten = ioc.raw_value || ioc.value;
+      g.refanged = true;
     }
     g.hits += 1;
     const page = ioc.source_page || 1;
@@ -71,8 +83,8 @@ export function groupIndicators(rawIocs = []) {
       id: `ioc-${idx}`,
       type: g.type,
       value: g.value,
-      asWritten: null,
-      refanged: false,
+      asWritten: g.asWritten,
+      refanged: g.refanged,
       pages: pages.join(', '),
       pageList: pages,
       sourcePage: firstPage,
@@ -126,9 +138,9 @@ export function reportFromResults(data) {
     pageCount: data.page_count ?? null,
     indicatorCount: indicators.length,
     totalMatches: (data.iocs || []).length,
-    refangedCount: 0,
+    refangedCount: indicators.filter((indicator) => indicator.refanged).length,
     analyzedAt: formatAnalyzedAt(data.created_at),
-    analysisDuration: 'Local DB',
+    analysisDuration: null,
     counts,
     percentages: buildPercentages(counts),
     indicators,
@@ -151,9 +163,9 @@ export function reportFromListItem(item) {
     pageCount: item.page_count ?? null,
     indicatorCount: item.ioc_count ?? 0,
     totalMatches: item.ioc_count ?? 0,
-    refangedCount: 0,
+    refangedCount: item.refanged_count ?? 0,
     analyzedAt: formatAnalyzedAt(item.created_at),
-    analysisDuration: 'Local DB',
+    analysisDuration: null,
     counts: emptyCounts(),
     percentages: emptyCounts(),
     indicators: [],

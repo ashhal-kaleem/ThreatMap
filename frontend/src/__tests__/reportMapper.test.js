@@ -14,8 +14,8 @@ describe('reportMapper', () => {
 
   it('groups duplicate IOC occurrences across pages and derives alsoOnPage', () => {
     const grouped = groupIndicators([
-      { type: 'ipv4', value: '1.2.3.4', source_page: 2, evidence: 'C2 1.2.3.4 on p2' },
-      { type: 'ipv4', value: '1.2.3.4', source_page: 5, evidence: '1.2.3.4 seen again' },
+      { type: 'ipv4', value: '1.2.3.4', raw_value: '1.2.3.4', refanged: false, source_page: 2, evidence: 'C2 1.2.3.4 on p2' },
+      { type: 'ipv4', value: '1.2.3.4', raw_value: '1[.]2.3.4', refanged: true, source_page: 5, evidence: '1[.]2.3.4 seen again' },
       { type: 'cve', value: 'CVE-2024-0001', source_page: 2, evidence: 'Exploits CVE-2024-0001' },
     ]);
 
@@ -27,6 +27,8 @@ describe('reportMapper', () => {
       hits: 2,
       sourcePage: 2,
       foundOn: 'Pages 2, 5',
+      asWritten: '1[.]2.3.4',
+      refanged: true,
     });
     expect(grouped[0].alsoOnPage).toEqual([{ type: 'cve', value: 'CVE-2024-0001' }]);
   });
@@ -39,7 +41,7 @@ describe('reportMapper', () => {
       status: 'complete',
       created_at: '2026-11-30T10:00:00',
       iocs: [
-        { type: 'domain', value: 'evil.example', source_page: 1, evidence: 'beacon evil.example' },
+        { type: 'domain', value: 'evil.example', raw_value: 'evil[.]example', refanged: true, source_page: 1, evidence: 'beacon evil[.]example' },
       ],
     });
 
@@ -47,6 +49,8 @@ describe('reportMapper', () => {
     expect(report.isDemo).toBe(false);
     expect(report.needsResultsFetch).toBe(false);
     expect(report.indicatorCount).toBe(1);
+    expect(report.refangedCount).toBe(1);
+    expect(report.indicators[0].asWritten).toBe('evil[.]example');
     expect(report.counts.domain).toBe(1);
     expect(report.percentages.domain).toBe(100);
     expect(report.attackMappings).toEqual([]);
@@ -61,10 +65,12 @@ describe('reportMapper', () => {
       status: 'complete',
       created_at: '2026-11-30T10:00:00',
       ioc_count: 7,
+      refanged_count: 2,
     });
 
     expect(item.needsResultsFetch).toBe(true);
     expect(item.indicatorCount).toBe(7);
+    expect(item.refangedCount).toBe(2);
     expect(item.indicators).toEqual([]);
   });
 });

@@ -8,7 +8,6 @@ export default function IndicatorInspector({
   onPrev,
   onNext,
   onSelectIndicatorByValue,
-  onOpenPdfPage,
 }) {
   const [copiedValue, setCopiedValue] = useState(false);
   const [copiedDefanged, setCopiedDefanged] = useState(false);
@@ -183,13 +182,6 @@ export default function IndicatorInspector({
             <span className="source-label">Source</span>
             <span className="source-page-tag">page {indicator.sourcePage ?? '—'}</span>
           </div>
-          <button
-            type="button"
-            className="open-pdf-link"
-            onClick={() => onOpenPdfPage?.(indicator.sourcePage ?? 1)}
-          >
-            Open in PDF
-          </button>
         </div>
 
         <div className="source-code-editor">
