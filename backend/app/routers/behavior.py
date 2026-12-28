@@ -4,16 +4,40 @@ from pathlib import Path
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
+from backend.app.config import MAX_UPLOAD_SIZE_MB
 from backend.app.services.analysis_service import analyze_pages
 from backend.app.services.mapping_service import DEFAULT_THRESHOLD
-from backend.app.services.pdf_service import extract_pages, validate_pdf_bytes
+from backend.app.services.pdf_service import (
+    MAX_FILE_SIZE_BYTES,
+    extract_pages,
+    validate_pdf_bytes,
+)
 
 router = APIRouter(prefix="/reports", tags=["behavior"])
 
 
 @router.post("/behavior-analysis")
 async def analyze_behavior(file: UploadFile = File(...)):
-    content = await file.read()
+    # Match the report-upload limit without loading an oversized file fully
+    # into memory before rejecting it.
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_FILE_SIZE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    "File exceeds the maximum allowed limit of "
+                    f"{MAX_UPLOAD_SIZE_MB}MB."
+                ),
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+
     try:
         validate_pdf_bytes(content)
     except ValueError as exc:

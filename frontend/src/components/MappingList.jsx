@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import MappingCard from './MappingCard';
 import AbstentionCard from './AbstentionCard';
 

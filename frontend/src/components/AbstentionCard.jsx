@@ -1,5 +1,3 @@
-import React from 'react';
-
 export default function AbstentionCard({ mapping, threshold }) {
   const score = mapping.similarity ?? mapping.score;
   const page = mapping.source_page ?? mapping.page;

@@ -1,5 +1,3 @@
-import React from 'react';
-
 function similarityLevel(score) {
   if (score >= 0.55) return { key: 'strong', label: 'Strong match' };
   if (score >= 0.45) return { key: 'moderate', label: 'Moderate match' };

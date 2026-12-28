@@ -111,7 +111,7 @@ export function groupIndicators(rawIocs = []) {
 export function reportFromResults(data) {
   const title = cleanFileName(data.file_name);
   const indicators = groupIndicators(data.iocs || []);
-  
+
   // Count unique indicators (not per-page rows) so cards match the table.
   const counts = emptyCounts();
   for (const ind of indicators) if (ind.type in counts) counts[ind.type] += 1;

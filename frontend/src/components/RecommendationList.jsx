@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export default function RecommendationList({ recommendations = [], limit = 3 }) {
   const [showAll, setShowAll] = useState(false);

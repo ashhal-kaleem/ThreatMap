@@ -46,6 +46,12 @@ def test_non_pdf_upload_is_rejected():
     assert _post(b"not a pdf", "notes.txt", "text/plain").status_code == 400
 
 
+def test_oversized_upload_is_rejected(monkeypatch):
+    monkeypatch.setattr(behavior, "MAX_FILE_SIZE_BYTES", 4)
+
+    assert _post().status_code == 413
+
+
 def test_successful_analysis_returns_summary(monkeypatch):
     monkeypatch.setattr(behavior, "extract_pages", lambda path: PAGES)
     monkeypatch.setattr(behavior, "analyze_pages", lambda pages: RESULTS)
