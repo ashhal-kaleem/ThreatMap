@@ -548,6 +548,47 @@ def clean_url(url_str: str) -> str:
     return cleaned
 
 
+_TITLE_WORD_RE = re.compile(r"^[A-Z][a-z]+$")
+
+
+def strip_sentence_boundary_suffix(raw_token: str, allow_single_letter: bool = False) -> str:
+    """
+    Strips a trailing '.TitleCaseWord' caused by a missing space after a sentence period
+    (e.g. 'evil-domain[.]com.It' -> 'evil-domain[.]com', 'evil.com.The' -> 'evil.com'),
+    when the preceding token is already a valid domain, reference domain, filename, or IPv4.
+    Preserves TitleCase multi-label domains like 'Example.Co.Uk' and uppercase TLDs like 'PORTAL.GOV.IT'.
+    """
+    pattern = r"^(.+)\.([A-Z][a-z]{0,23})$" if allow_single_letter else r"^(.+)\.([A-Z][a-z]{1,23})$"
+    m = re.match(pattern, raw_token)
+    if not m:
+        return raw_token
+
+    prefix, trailing = m.group(1), m.group(2)
+    # Must end in a literal period before the capitalized word (not a defanged '[.]' separator)
+    if prefix.endswith(("]", ")", "}")):
+        return raw_token
+
+    norm_prefix = normalize_defanged(prefix).lower().strip(".")
+    if "." not in norm_prefix and not is_valid_ipv4(norm_prefix):
+        return raw_token
+
+    # Keep TitleCase domains like 'Example.Co.Uk' where the preceding label is also TitleCase
+    raw_prev = re.split(r"(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\.)", prefix, flags=re.IGNORECASE)[-1]
+    if _TITLE_WORD_RE.match(raw_prev):
+        return raw_token
+
+    prev_label = norm_prefix.rsplit(".", 1)[-1]
+    if (
+        is_valid_domain(norm_prefix)
+        or is_reference_domain(norm_prefix)
+        or prev_label in FILE_EXTENSIONS
+        or is_valid_ipv4(norm_prefix)
+    ):
+        return prefix
+
+    return raw_token
+
+
 def extract_evidence_snippet(line: str, match_str: str, max_length: int = 180) -> str:
     """
     Extracts a contextual snippet surrounding the matched indicator from the line.
@@ -751,6 +792,14 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
                                 combined_evidence = f"{line.strip()} {next_l}"
 
                 norm_url = clean_url(normalize_defanged(raw_match))
+                # Trim missing-space sentence boundary after bare-host URLs (e.g. https://evil[.]com.It)
+                raw_stripped_url = raw_match.rstrip(".,;:)'\"]}>")
+                bare_raw_m = re.match(r"^((?:https?|hxxps?)(?:\[:\]|:)?//)([^/:\s?#]+)$", raw_stripped_url, re.IGNORECASE)
+                if bare_raw_m:
+                    trimmed_host_raw = strip_sentence_boundary_suffix(bare_raw_m.group(2), allow_single_letter=True)
+                    if trimmed_host_raw != bare_raw_m.group(2):
+                        raw_match = f"{bare_raw_m.group(1)}{trimmed_host_raw}"
+                        norm_url = clean_url(normalize_defanged(raw_match))
                 # Validate host component
                 host_match = re.search(r"https?://([^/:\s]+)", norm_url, re.IGNORECASE)
                 if host_match:
@@ -839,13 +888,14 @@ def extract_iocs(pages: list[PageText]) -> list[ExtractedIOC]:
                 # Skip the continuation fragment of a domain wrapped from the previous line
                 if skip_head and match.start() == len(domain_search_line) - len(domain_search_line.lstrip()):
                     continue
-                raw_domain = match.group(0)
+                raw_domain = strip_sentence_boundary_suffix(match.group(0))
                 norm_domain = normalize_defanged(raw_domain).lower().strip(".")
+                domain_span = (match.start(), match.start() + len(raw_domain))
                 if (
                     is_valid_domain(norm_domain)
-                    and not is_av_signature(match.span(), domain_search_line)
-                    and not is_method_call(match.span(), domain_search_line)
-                    and not is_email_local_part(match.span(), domain_search_line)
+                    and not is_av_signature(domain_span, domain_search_line)
+                    and not is_method_call(domain_span, domain_search_line)
+                    and not is_email_local_part(domain_span, domain_search_line)
                 ):
                     key = ("domain", norm_domain)
                     if key not in seen_iocs:

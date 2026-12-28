@@ -7,6 +7,11 @@ export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\
 // Fallback upload limit used only until the backend reports its own limit via /health.
 export const DEFAULT_MAX_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 50;
 
+// Demo data is shown only when explicitly enabled (VITE_DEMO_MODE=true).
+// By default a backend outage shows an error/empty state, never sample
+// reports an analyst could mistake for real results.
+export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
+
 // Rows per page in the IOC table.
 export const IOC_PAGE_SIZE = Number(import.meta.env.VITE_IOC_PAGE_SIZE) || 25;
 

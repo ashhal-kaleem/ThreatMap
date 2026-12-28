@@ -9,14 +9,14 @@ import SettingsView from './components/SettingsView';
 import AnalyzeModal from './components/AnalyzeModal';
 import CommandPalette from './components/CommandPalette';
 import { INITIAL_REPORTS } from './data/reportsData';
-import { DEFAULT_MAX_UPLOAD_MB } from './config';
+import { DEFAULT_MAX_UPLOAD_MB, DEMO_MODE } from './config';
 import { apiFetch } from './lib/api';
 import { defang, downloadFile, toCSV } from './lib/iocs';
 import { reportFromListItem, reportFromResults } from './lib/reportMapper';
 
 export default function App() {
   // Start empty — populated from the live backend on mount.
-  // Demo data is only used as a fallback when the backend is unreachable.
+  // Demo data only with VITE_DEMO_MODE=true; otherwise empty/error state.
   const [reports, setReports] = useState([]);
   const [activeReportId, setActiveReportId] = useState(null);
   const [activeView, setActiveView] = useState('reports');
@@ -44,7 +44,7 @@ export default function App() {
   };
 
   // On mount: health-check the backend, then load real reports and hydrate the first one.
-  // If backend is unreachable, fall back to demo data so the UI isn't blank.
+  // Backend unreachable: empty state (demo data only in DEMO_MODE).
   useEffect(() => {
     let cancelled = false;
 
@@ -77,10 +77,13 @@ export default function App() {
         }
       } catch {
         if (cancelled) return;
-        // Backend offline — show demo data so the UI is not empty.
+        // Backend offline. Demo data only when explicitly enabled;
+        // otherwise stay empty so sample IOCs are never mistaken for real.
         setBackendOnline(false);
-        setReports(INITIAL_REPORTS);
-        setActiveReportId(INITIAL_REPORTS[0].id);
+        if (DEMO_MODE) {
+          setReports(INITIAL_REPORTS);
+          setActiveReportId(INITIAL_REPORTS[0].id);
+        }
       }
     }
 

@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import List, Optional
 import logging
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.database import get_db
+from backend.app.services.retention import purge_expired_uploads
 from backend.app.models.db_models import Report, ReportPage, IOC
 from backend.app.schemas.schemas import (
     IOCResponse,
@@ -98,15 +99,28 @@ def process_report_pipeline(report_id: str, saved_path: Path, db: Session):
             db.commit()
 
 
+def run_pipeline_in_background(report_id: str, saved_path: Path, session_factory):
+    """Background-task entrypoint: own DB session (same engine as the
+    request, so test overrides apply), retention sweep after."""
+    db = session_factory()
+    try:
+        process_report_pipeline(report_id, saved_path, db)
+    finally:
+        db.close()
+    purge_expired_uploads()
+
+
 @router.post("/upload", response_model=ReportUploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_report(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
     """
     Accepts multipart/form-data PDF file.
     Validates magic bytes (%PDF-) and file size (<= 50MB).
-    Saves file, stores report record, and executes extraction pipeline.
+    Saves file, stores report record, and schedules the extraction
+    pipeline as a background task. Poll GET /reports/{id}/status.
     """
     # Read in 1 MB chunks and stop as soon as the 50MB limit is exceeded,
     # so oversized uploads are never fully loaded into memory.
@@ -163,13 +177,13 @@ async def upload_report(
     db.commit()
     db.refresh(report)
 
-    # Run extraction pipeline
-    process_report_pipeline(report.id, saved_path, db)
-    db.refresh(report)
+    # Run extraction off the request path so a slow PDF cannot starve
+    # the worker pool; the client polls /reports/{id}/status.
+    background_tasks.add_task(run_pipeline_in_background, report.id, saved_path, sessionmaker(bind=db.get_bind()))
 
     return ReportUploadResponse(
         report_id=report.id,
-        status=report.status,
+        status="processing",
     )
 
 

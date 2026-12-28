@@ -23,3 +23,11 @@ CORS_ORIGINS = [
     ).split(",")
     if o.strip()
 ]
+
+
+# Rate limits (requests per minute per client IP; 0 disables)
+RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "120"))
+UPLOAD_RATE_LIMIT_PER_MINUTE = int(os.getenv("UPLOAD_RATE_LIMIT_PER_MINUTE", "10"))
+
+# Uploaded PDFs older than this many days are purged (0 disables retention)
+UPLOAD_RETENTION_DAYS = int(os.getenv("UPLOAD_RETENTION_DAYS", "14"))

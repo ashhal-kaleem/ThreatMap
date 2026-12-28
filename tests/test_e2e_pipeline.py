@@ -98,7 +98,7 @@ def test_e2e_upload_and_extraction_workflow(client):
     assert upload_resp.status_code == 201
     upload_data = upload_resp.json()
     report_id = upload_data["report_id"]
-    assert upload_data["status"] == "complete"
+    assert upload_data["status"] == "processing"  # async pipeline; TestClient runs it before next request
 
     # 2. Poll Status
     status_resp = client.get(f"/reports/{report_id}/status")
