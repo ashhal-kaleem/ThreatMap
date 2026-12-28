@@ -46,7 +46,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path == "/health":
             return await call_next(request)
         client = request.client.host if request.client else "unknown"
-        if request.url.path == "/reports/upload" and request.method == "POST":
+        if request.method == "POST" and request.url.path in {
+            "/reports/upload",
+            "/reports/behavior-analysis",
+        }:
             bucket, limit = f"upload:{client}", config.UPLOAD_RATE_LIMIT_PER_MINUTE
         else:
             bucket, limit = f"api:{client}", config.RATE_LIMIT_PER_MINUTE
