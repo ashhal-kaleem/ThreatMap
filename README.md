@@ -106,15 +106,19 @@ python -m venv venv
 # Linux / macOS:
 source venv/bin/activate
 
-# Install backend dependencies
+# Install backend dependencies (including the pinned spaCy English model)
 pip install -r backend/requirements-dev.txt
 ```
+
+The first behavior-mapping request downloads the
+`sentence-transformers/all-MiniLM-L6-v2` model into the local Hugging Face
+cache; later requests reuse the cached model.
 
 ### Step 3: Run Unit & Integration Tests
 ```bash
 python -m pytest -v
 ```
-All backend unit, integration, and E2E tests should pass (104 at the time of writing).
+All backend unit, integration, and E2E tests should pass (140 at the time of writing).
 
 ### Step 4: Run FastAPI Backend Server
 ```bash
@@ -173,6 +177,7 @@ npm test       # Vitest component + helper tests
 | Method | Endpoint | Description | Response Contract |
 |---|---|---|---|
 | `POST` | `/reports/upload` | Upload PDF report (validates `%PDF-`, 50MB limit, runs extraction pipeline) | `{ "report_id": UUID, "status": "processing" \| "complete" }` |
+| `POST` | `/reports/behavior-analysis` | Analyze a PDF for behavior sentences, MITRE ATT&CK mappings/abstentions, and deterministic mitigations (same upload limit) | `{ "file_name": str, "page_count": int, "behavior_count": int, "mapped_count": int, "abstained_count": int, "threshold": float, "mappings": [...] }` |
 | `GET` | `/reports/{id}/status` | Check pipeline status for polling UI | `{ "status": "complete", "current_step": "complete", "error_msg": null }` |
 | `GET` | `/reports/{id}/iocs` | Returns all refanged, normalized IOCs for report | `list[{ "type": str, "value": str, "source_page": int, "evidence": str }]` |
 | `GET` | `/reports/{id}/results` | Complete consolidated report payload with IOC type summary counts | `{ "report_id": UUID, "file_name": str, "page_count": int, "status": str, "iocs": [...], "ioc_summary": {...} }` |
