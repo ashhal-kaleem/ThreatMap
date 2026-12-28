@@ -1,193 +1,326 @@
-# ThreatMap Lite — PDF & IOC Intelligence Module
+# ThreatMap Lite — Cyber Threat Intelligence Analysis Platform
 
-> **Component:** PDF Ingestion, Text Extraction, and Regex Indicators of Compromise (IOC) Intelligence  
-> **Team Member / Module Owner:** Ashhal  
-> **System:** ThreatMap Lite (Cyber Threat Intelligence Analysis Platform)  
-> **Version:** 1.2.0 | **Type:** Semester MVP  
+[![CI](https://github.com/ashhal-kaleem/ThreatMap/actions/workflows/ci.yml/badge.svg)](https://github.com/ashhal-kaleem/ThreatMap/actions/workflows/ci.yml)
 
----
+ThreatMap Lite analyzes PDF threat-intelligence reports in a local web
+application. It extracts and normalizes indicators of compromise (IOCs),
+detects attacker-behavior sentences, maps confident matches to a curated set
+of MITRE ATT&CK techniques, abstains when the semantic match is weak, and
+shows deterministic ATT&CK mitigations for mapped techniques.
 
-## 1. Module Overview & Responsibilities
+**Version:** 1.2.0 · **Type:** Semester MVP · **License:** MIT
 
-The **PDF & IOC Intelligence Module** is the foundational deterministic ingestion layer of ThreatMap Lite. It is responsible for:
-1. **PDF Ingestion & Validation:** Validating uploaded threat advisories (`%PDF-` magic bytes header, 50MB file size ceiling, filename sanitization against path traversal and reserved characters).
-2. **Subprocess PyMuPDF Extraction:** Executing PyMuPDF (`fitz`) in an isolated subprocess (`pdf_worker.py`) with a strict 120-second timeout to prevent denial-of-service from malformed or infinite stream PDFs.
-3. **IOC Extraction, Defanging & Normalization:** Detecting, refanging, canonicalizing, and deduplicating seven indicator types (`ipv4`, `domain`, `url`, `md5`, `sha1`, `sha256`, `cve`) with surrounding evidence snippet extraction.
-4. **Database Persistence & REST APIs:** Persisting structured page blocks into `report_pages` and extracted indicators (with page and evidence) into `iocs` tables, exposing REST endpoints (`POST /reports/upload`, `GET /reports/{id}/status`, `GET /reports/{id}/iocs`, `GET /reports/{id}/results`).
-5. **Interactive Analyst UI:** Delivering responsive dark-mode analyst interfaces (`AnalyzeModal.jsx`, `IndicatorsView.jsx`, `IndicatorInspector.jsx`, `ReportHeader.jsx`) with drag-and-drop PDF upload, category filtering, search, evidence inspection, and one-click copying/export.
-6. **Ground-Truth Evaluation:** Providing an independent, reproducible evaluation framework (`eval/ioc_eval.py`) with full traceability and explicit labeling provenance.
+> ThreatMap Lite is a local, single-analyst tool. It deliberately has no
+> authentication or API-key setup. Do not expose it to an untrusted network
+> without adding authentication and tenant authorization first.
 
-### Team Ownership Matrix
+## What it does
 
-| Member | Primary Focus Area | Key Deliverables & Responsibilities |
+- **PDF ingestion:** validates the `%PDF-` header and configured size limit
+  (50 MB by default), sanitizes filenames, and extracts page text with
+  PyMuPDF in an isolated subprocess with a 120-second timeout.
+- **IOC intelligence:** extracts, refangs, normalizes, and deduplicates
+  IPv4 addresses, domains, URLs, MD5, SHA-1, SHA-256, and CVE identifiers,
+  retaining the source page and evidence snippet for each indicator.
+- **Asynchronous report pipeline:** upload returns immediately with
+  `processing`; the frontend polls report status while extraction and IOC
+  persistence run in the background.
+- **Behavior detection:** spaCy (`en_core_web_sm`) sentence segmentation and
+  linguistic/security filtering select likely attacker-action sentences and
+  reject defensive advice, references, and report boilerplate.
+- **ATT&CK mapping:** `sentence-transformers/all-MiniLM-L6-v2` embeddings and
+  cosine similarity compare behavior sentences with **39 curated ATT&CK
+  techniques**. Matches below the default **0.40** similarity threshold are
+  shown as abstentions instead of forced mappings.
+- **Mitigations:** mapped techniques are joined deterministically to local
+  ATT&CK mitigation data (**32 mitigations**, **126 technique–mitigation
+  links**); no LLM generates the recommendations.
+- **Analyst UI:** React/Vite interface for upload, IOC filtering/search and
+  evidence inspection, ATT&CK mappings/abstentions, report history, settings,
+  and demo data when explicitly enabled.
+- **Evaluation:** separate IOC and behavior-mapping evaluation data/results,
+  with provenance and closed-world limitations documented below.
+
+## How an upload flows through the system
+
+1. The UI posts the PDF to `POST /reports/upload`.
+2. The backend validates and stores it, creates a report record, and starts
+   page extraction plus IOC extraction in a background task.
+3. The UI polls `GET /reports/{id}/status`, then loads
+   `GET /reports/{id}/results`.
+4. The UI also posts the same PDF to `POST /reports/behavior-analysis`.
+   A behavior-mapping failure is reported in the browser console and does not
+   block the IOC results.
+5. Behavior mappings returned for that upload are cached in browser
+   `localStorage` under the report ID. They are not currently persisted by
+   the behavior endpoint in the backend database, so clearing browser storage
+   or opening the report in another browser can leave the mapping tab empty
+   until the PDF is analyzed again.
+
+## Team ownership
+
+| Member | Focus | Main responsibilities |
 |---|---|---|
-| **Ashhal** | **PDF Processing + IOC Intelligence** | • PDF validation (`%PDF-`, 50MB) and PyMuPDF page-wise text extraction<br>• Regex-based IOC extraction, defanging normalization, and deduplication<br>• IOC storage, evidence snippets, and IOC endpoints (`/reports/{id}/iocs`, `/reports/upload`)<br>• IOC unit tests & evaluation (Precision, Recall, F1 per IOC type)<br>• Upload UI (`AnalyzeModal.jsx`), IOC views (`IndicatorsView.jsx`, `IndicatorInspector.jsx`), API/mapper helpers, and setup documentation |
-| **Zahra** | Behavior Detection + ATT&CK Mapping | • spaCy behavior sentence segmentation and linguistic filtering<br>• Sentence embeddings (`all-MiniLM-L6-v2`), cosine similarity mapping, and abstention logic<br>• Deterministic MITRE ATT&CK mitigation data preparation, loader, and retrieval<br>• Mapping UI (`MappingCard.jsx`, `AbstentionCard.jsx`, `ConfidenceBadge.jsx`) |
-| **Aqsa** | Database + Pipeline + Report Management | • PostgreSQL database, pgvector integration, SQLAlchemy ORM models, and Alembic migrations<br>• Asynchronous pipeline execution, background tasks, and status polling API<br>• Direct Gemini API integration (no LangChain) for summaries/tips, caching in DB, and verification<br>• Application layout (`App.jsx`), status UI (`StatusStepper.jsx`), and E2E testing |
+| **Ashhal Kaleem (2024-CE-63)** | PDF & IOC intelligence | PDF validation/extraction, IOC regexes, refanging/normalization, evidence, IOC evaluation, upload/IOC UI |
+| **Raheen Zahra (2024-CE-110)** | Behavior detection & ATT&CK mapping | spaCy behavior filtering, MiniLM semantic mapping, abstention, curated ATT&CK data, mitigations, mapping UI/evaluation |
+| **Aqsa Asghar (2024-CE-80)** | Database, pipeline & integration | SQLAlchemy models, report pipeline/management, integration of IOC and behavior flows, application wiring |
 
----
+## Repository structure
 
-## 2. Directory Structure
-
-```
+```text
 ThreatMap/
+├── .github/workflows/ci.yml       # Backend + frontend CI
+├── .vscode/                       # Shared VS Code debug/task/extension config
 ├── backend/
 │   ├── app/
-│   │   ├── database.py             # SQLAlchemy engine & session factory (SQLite/PostgreSQL)
-│   │   ├── main.py                 # FastAPI application entrypoint with CORS & routes
-│   │   ├── models/
-│   │   │   └── db_models.py        # ORM models (reports, report_pages, iocs, etc.)
+│   │   ├── config.py              # Environment-backed runtime settings
+│   │   ├── database.py            # SQLAlchemy engine/session (SQLite default)
+│   │   ├── main.py                # FastAPI entrypoint, CORS, rate limiting
+│   │   ├── security.py            # Per-IP sliding-window rate limits
+│   │   ├── models/db_models.py    # Report, page, IOC, behavior/mapping models
 │   │   ├── routers/
-│   │   │   └── reports.py          # /reports/upload, /status, /iocs, /results endpoints
-│   │   ├── schemas/
-│   │   │   └── schemas.py          # Pydantic V2 request & response schemas
+│   │   │   ├── reports.py         # Upload, status, IOCs, results, history
+│   │   │   └── behavior.py        # Behavior analysis endpoint
+│   │   ├── schemas/schemas.py     # Pydantic response schemas
 │   │   └── services/
-│   │       ├── ioc_service.py      # Core IOC regex, defanging, normalization & filtering
-│   │       ├── pdf_service.py      # PDF validator, sanitization & subprocess orchestration
-│   │       └── pdf_worker.py       # Isolated worker process executing PyMuPDF
-│   ├── requirements.txt            # Backend Python dependencies
-│   └── uploads/                    # Isolated directory for sanitized uploaded PDFs
+│   │       ├── pdf_service.py     # PDF validation and subprocess orchestration
+│   │       ├── pdf_worker.py      # Isolated PyMuPDF worker
+│   │       ├── ioc_service.py     # IOC extraction/refanging/normalization
+│   │       ├── behavior_service.py
+│   │       ├── mapping_service.py
+│   │       ├── analysis_service.py
+│   │       ├── recommendation_service.py
+│   │       └── retention.py       # Expired-upload purge
+│   ├── attck/                     # Curated techniques/mitigations + loader
+│   ├── requirements.txt           # Runtime dependencies + spaCy model
+│   ├── requirements-dev.txt       # Runtime + pytest dependencies
+│   └── uploads/                   # Local uploaded PDFs (contents ignored)
 ├── frontend/
-│   ├── index.html                  # Frontend HTML shell
-│   ├── package.json                # React 18 + Vite dependencies
-│   ├── vite.config.js              # Vite server & backend API proxy configuration
-│   └── src/
-│       ├── App.jsx                 # Main application dashboard
-│       ├── config.js               # Frontend config & IOC category definitions
-│       ├── index.css               # Vanilla CSS design system (tokens from design.md)
-│       ├── main.jsx                # React DOM mount entrypoint
-│       ├── lib/
-│       │   ├── api.js              # Centralized fetch wrapper (apiFetch)
-│       │   ├── iocs.js             # Defanging, CSV export, and evidence highlighting
-│       │   └── reportMapper.js     # Maps backend payloads to UI report models
-│       └── components/
-│           ├── AnalyzeModal.jsx    # Drag-and-drop PDF upload modal with status check
-│           ├── IndicatorInspector.jsx # Evidence, provenance & defang copy panel
-│           ├── IndicatorsView.jsx  # Category-filtered IOC table & split view
-│           └── ReportHeader.jsx    # Report metadata, breakdown cards, and exports
-├── eval/
-│   ├── raw_reports/                # Source CISA/NCSC/Mandiant PDFs used for evaluation (tracked)
-│   ├── review_queue_subset.csv     # 139-candidate tuning queue (auto-generated, kept byte-for-byte)
-│   ├── manual_review.csv           # Human labels for those 139 rows (reviewed by Ashhal)
-│   ├── heldout_review.csv          # 1,028-candidate held-out set, AI-assisted labels (not human-verified)
-│   ├── evaluate_annotations.py     # Scores the extractor against a reviewed CSV (P/R/F1 per type)
-│   ├── ioc_eval.py                 # P/R/F1 engine; default run uses synthetic fixtures only
-│   └── test_data/                  # Synthetic fixtures for unit tests (never quote as results)
-└── tests/
-    ├── test_annotation_workflow.py # Annotation review queue & JSON dataset tests
-    ├── test_e2e_pipeline.py        # End-to-end integration tests (Upload -> DB -> API)
-    ├── test_ioc_eval.py            # Precision, recall, F1 calculation unit tests
-    ├── test_ioc_service.py         # IOC extraction, defanging, and filtering unit tests
-    └── test_pdf_service.py         # PDF validation, magic bytes, and PyMuPDF worker tests
+│   ├── src/
+│   │   ├── App.jsx                # Application shell and views
+│   │   ├── components/            # Upload, IOC, mapping, history, settings UI
+│   │   ├── lib/                   # API client, IOC helpers, report mapper
+│   │   ├── data/reportsData.js    # Explicit demo-mode data only
+│   │   └── __tests__/             # Vitest tests
+│   ├── package.json               # React 18 + Vite scripts/dependencies
+│   └── vite.config.js             # Dev server, proxy, Vitest environment
+├── eval/                          # IOC/mapping datasets, scripts, results
+├── scripts/                       # ATT&CK/labeling data-preparation helpers
+├── tests/                         # Backend pytest suite
+├── architecture.md                # Design notes
+├── prd.md                         # Product requirements
+├── phases.md                      # Project phase plan
+├── design.md                      # UI design notes
+└── rules.md                       # Project rules
 ```
 
----
-
-## 3. Installation & Setup Instructions
+## Quick start
 
 ### Prerequisites
-- **Python:** 3.11+
-- **Node.js:** v18+ (tested on v24.15.0)
-- **Git**
 
-### Step 1: Clone & Environment Setup
+- Python **3.12** (the CI version; 3.11+ may work but is not the tested CI
+  baseline)
+- Node.js **22** (the CI version) and npm
+- Git
+- Internet access for the first dependency/model download
+
+### 1. Clone
+
 ```bash
-git clone <repository_url> ThreatMap
+git clone https://github.com/ashhal-kaleem/ThreatMap.git
 cd ThreatMap
 ```
 
-### Step 2: Backend Setup
+### 2. Backend
+
 ```bash
-# Create and activate virtual environment
 python -m venv venv
 
-# Windows (PowerShell):
+# Windows (PowerShell)
 .\venv\Scripts\Activate.ps1
-# Linux / macOS:
+
+# Linux / macOS
 source venv/bin/activate
 
-# Install backend dependencies (including the pinned spaCy English model)
 pip install -r backend/requirements-dev.txt
-```
-
-The first behavior-mapping request downloads the
-`sentence-transformers/all-MiniLM-L6-v2` model into the local Hugging Face
-cache; later requests reuse the cached model.
-
-### Step 3: Run Unit & Integration Tests
-```bash
-python -m pytest -v
-```
-All backend unit, integration, and E2E tests should pass (140 at the time of writing).
-
-### Step 4: Run FastAPI Backend Server
-```bash
 uvicorn backend.app.main:app --reload --port 8000
 ```
-- API Documentation (Swagger UI): `http://127.0.0.1:8000/docs`
-- Health check: `http://127.0.0.1:8000/health`
 
-### Step 5: Frontend Setup & Development Server
-In a separate terminal:
+Use `backend/requirements.txt` instead of `requirements-dev.txt` when test
+dependencies are not needed. The pinned spaCy English model is included in
+the requirements. The first behavior-mapping request downloads
+`sentence-transformers/all-MiniLM-L6-v2` into the local Hugging Face cache;
+later requests reuse it.
+
+Backend URLs:
+
+- Health: <http://127.0.0.1:8000/health>
+- OpenAPI docs: <http://127.0.0.1:8000/docs>
+
+By default the backend creates a local SQLite database at
+`backend/threatmap.db` and stores uploads under `backend/uploads/`. Tables
+are created with SQLAlchemy `create_all`; there is no Alembic migration
+workflow in the current code.
+
+### 3. Frontend
+
+In a second terminal:
+
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
-Open `http://localhost:5173` in your browser. The Vite development server automatically proxies `/reports` and `/health` requests to `http://127.0.0.1:8000`.
 
-Frontend configuration lives in `frontend/.env` (copy `frontend/.env.example`):
+Open <http://localhost:5173>. In local development, Vite proxies `/reports`
+and `/health` to `http://127.0.0.1:8000`.
 
-| Variable | Purpose | Default |
-|---|---|---|
-| `VITE_API_BASE_URL` | API URL for deployed builds; empty = use the dev proxy | *(empty)* |
-| `VITE_DEV_PROXY_TARGET` | Backend the dev server proxies to | `http://127.0.0.1:8000` |
-| `VITE_DEV_PORT` | Dev server port | `5173` |
-| `VITE_MAX_UPLOAD_MB` | Fallback upload limit until `/health` reports the server's | `50` |
-| `VITE_IOC_PAGE_SIZE` | IOC table rows per page | `25` |
+## Configuration
 
-The backend's upload limit and allowed CORS origins come from `backend/.env` (`MAX_UPLOAD_SIZE_MB`, `CORS_ORIGINS`). `/health` returns `max_upload_mb`, so the UI always shows and enforces the same limit as the server.
+Copy the examples only when you need to override defaults:
 
-Frontend quality checks:
 ```bash
-cd frontend
-npm run lint   # ESLint
-npm test       # Vitest component + helper tests
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
 ```
 
+### Backend (`backend/.env`)
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `DATABASE_URL` | SQLite file | Optional SQLAlchemy database URL, e.g. PostgreSQL via `postgresql+psycopg://...` |
+| `MAX_UPLOAD_SIZE_MB` | `50` | Maximum accepted PDF size; reported by `/health` |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins |
+| `RATE_LIMIT_PER_MINUTE` | `120` | General per-IP request limit; `0` disables |
+| `UPLOAD_RATE_LIMIT_PER_MINUTE` | `10` | Stricter limit for report/behavior uploads; `0` disables |
+| `UPLOAD_RETENTION_DAYS` | `14` | Days before stored PDFs are purged; `0` disables |
+
+`backend/.env.example` also contains a `GEMINI_API_KEY` placeholder and an
+`ENVIRONMENT` value for planned/legacy configuration. The current backend
+does not call Gemini, and dynamic AI-summary generation is not implemented;
+the AI summary view only displays analysis already present in demo/report
+data.
+
+### Frontend (`frontend/.env`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VITE_API_BASE_URL` | empty | API base for deployed builds; empty uses the Vite proxy |
+| `VITE_DEV_PROXY_TARGET` | `http://127.0.0.1:8000` | Backend target for the dev proxy |
+| `VITE_DEV_PORT` | `5173` | Vite dev-server port |
+| `VITE_MAX_UPLOAD_MB` | `50` | Fallback upload limit until `/health` responds |
+| `VITE_IOC_PAGE_SIZE` | `25` | IOC table page size |
+| `VITE_DEMO_MODE` | `false` | Show bundled demo reports only when set to `true` |
+
+## VS Code debugging
+
+The repository includes shared `.vscode/launch.json`, `.vscode/tasks.json`,
+and `.vscode/extensions.json` files. Personal VS Code settings remain ignored.
+
+Available launch configurations:
+
+- **Backend: FastAPI**
+- **Frontend: Chrome**
+- **Frontend: Edge**
+- **Backend: pytest**
+- **Frontend: Vitest**
+- **Full Stack: Backend + Frontend**
+
+Install the recommended Python, Python Debugger, and ESLint extensions, install
+the backend/frontend dependencies, then choose a configuration in Run and
+Debug.
+
+## Tests and CI
+
+Backend:
+
+```bash
+python -m pytest -q
+```
+
+Current verified backend count: **140 tests**, including a real MiniLM
+mapping test. The first run can take longer while the model downloads.
+
+Frontend:
+
+```bash
+cd frontend
+npm run lint
+npm test
+npm run build
+```
+
+Current verified frontend count: **16 tests**. GitHub Actions runs backend
+tests and frontend lint/test/build on pushes to `main`, pull requests, and
+manual dispatch.
+
+## API endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/health` | `{ "status": "ok", "service": "threatmap-lite-backend", "version": "1.2.0", "max_upload_mb": 50 }` |
+| `POST` | `/reports/upload` | Validate/store a PDF and start asynchronous IOC processing; returns `201` with `report_id` and `status` |
+| `POST` | `/reports/behavior-analysis` | Extract behavior sentences and return ATT&CK mappings/abstentions with mitigations |
+| `GET` | `/reports/{id}/status` | Poll processing status: `processing`, `complete`, or `failed` |
+| `GET` | `/reports/{id}/iocs` | List persisted IOCs with type, value, source page, and evidence |
+| `GET` | `/reports/{id}/results` | Report metadata, IOC list, and IOC summary counts |
+| `GET` | `/reports` | List reports with page and IOC counts |
+| `DELETE` | `/reports/{id}` | Delete the report, cascaded database rows, and stored PDF |
+
+Example behavior-analysis response shape:
+
+```json
+{
+  "file_name": "report.pdf",
+  "page_count": 12,
+  "behavior_count": 8,
+  "mapped_count": 5,
+  "abstained_count": 3,
+  "threshold": 0.4,
+  "mappings": [
+    {
+      "sentence": "Attackers dumped credentials from LSASS memory.",
+      "source_page": 4,
+      "technique_id": "T1003.001",
+      "technique_name": "LSASS Memory",
+      "similarity": 0.62,
+      "confidence_ok": true,
+      "abstained": false,
+      "recommendations": [
+        {
+          "mitigation_id": "M1025",
+          "name": "Privileged Process Integrity",
+          "description": "Defend highly privileged processes from tampering or compromise.",
+          "usage_description": "Enable Protected Process Light for LSA where supported."
+        }
+      ]
+    }
+  ]
+}
+```
+
+## Security and operational notes
+
+- **No authentication by design:** suitable only for a trusted local machine
+  or private single-analyst environment.
+- **Upload validation:** magic-byte and size checks run before processing;
+  behavior uploads are read in chunks and rejected as soon as the configured
+  limit is exceeded.
+- **Rate limiting:** in-memory per-IP sliding windows protect general API and
+  upload endpoints. This is adequate for one process, not a distributed
+  deployment.
+- **Retention:** stored PDFs older than the retention period are purged at
+  startup and after uploads; report and IOC database rows remain.
+- **Demo data:** bundled reports appear only with `VITE_DEMO_MODE=true`;
+  otherwise a backend outage produces an empty/error state.
+- **Model downloads:** spaCy's model is pinned in requirements; MiniLM is
+  downloaded on first behavior-mapping use and cached locally.
+- **Deployment:** Docker, database migrations, and a production deployment
+  configuration are not included yet.
+
 ---
 
-## Production hardening
-
-- **No authentication (by design):** local single-analyst tool with no
-  key setup. Do not expose it to untrusted networks without adding auth
-  and tenant authorization first.
-- **Asynchronous pipeline:** upload returns `processing` immediately and
-  extraction runs as a background task; clients poll
-  `GET /reports/{id}/status`.
-- **Rate limiting:** per-client-IP limits (`RATE_LIMIT_PER_MINUTE`,
-  stricter `UPLOAD_RATE_LIMIT_PER_MINUTE`) return `429` with `Retry-After`.
-- **Retention:** stored PDFs older than `UPLOAD_RETENTION_DAYS` (default
-  14) are purged at startup and after each upload; report/IOC rows remain.
-- **No silent demo data:** bundled sample reports appear only with
-  `VITE_DEMO_MODE=true`; otherwise a backend outage shows an empty state.
-
-## 4. API Endpoints Specification
-
-| Method | Endpoint | Description | Response Contract |
-|---|---|---|---|
-| `POST` | `/reports/upload` | Upload PDF report (validates `%PDF-`, 50MB limit, runs extraction pipeline) | `{ "report_id": UUID, "status": "processing" \| "complete" }` |
-| `POST` | `/reports/behavior-analysis` | Analyze a PDF for behavior sentences, MITRE ATT&CK mappings/abstentions, and deterministic mitigations (same upload limit) | `{ "file_name": str, "page_count": int, "behavior_count": int, "mapped_count": int, "abstained_count": int, "threshold": float, "mappings": [...] }` |
-| `GET` | `/reports/{id}/status` | Check pipeline status for polling UI | `{ "status": "complete", "current_step": "complete", "error_msg": null }` |
-| `GET` | `/reports/{id}/iocs` | Returns all refanged, normalized IOCs for report | `list[{ "type": str, "value": str, "source_page": int, "evidence": str }]` |
-| `GET` | `/reports/{id}/results` | Complete consolidated report payload with IOC type summary counts | `{ "report_id": UUID, "file_name": str, "page_count": int, "status": str, "iocs": [...], "ioc_summary": {...} }` |
-| `GET` | `/reports` | List all processed reports with page and IOC counts | `list[{ "id": UUID, "file_name": str, "page_count": int, "status": str, "ioc_count": int }]` |
-| `DELETE` | `/reports/{id}` | Cascades deletion of report, extracted pages, and IOC records | `{ "deleted": true, "report_id": UUID }` |
-| `GET` | `/health` | System health check endpoint | `{ "status": "ok", "service": "threatmap-lite-backend" }` |
-
----
-
-## 5. IOC Extraction Rules & Normalization Standards
+## IOC extraction rules & Normalization Standards
 
 The `ioc_service.py` module applies deterministic regular expressions and post-extraction normalization filters:
 
@@ -210,7 +343,7 @@ The `ioc_service.py` module applies deterministic regular expressions and post-e
 
 ---
 
-## 6. Known Boundary Limitations & Edge Cases
+## Known IOC boundary limitations & Edge Cases
 
 1. **Advisory Editorial Typos (e.g., Maui 31-character MD5):**
    - In CISA AA22-187A Page 3 Table 1, the value `fda3a19afa85912f6dc8452675245d6` is listed under "MD5 Hash". However, it contains exactly **31 hexadecimal characters** (one digit missing).
@@ -241,7 +374,7 @@ The `ioc_service.py` module applies deterministic regular expressions and post-e
 
 ---
 
-## 7. Ground-Truth Evaluation Workflow
+## IOC ground-truth evaluation
 
 The evaluation suite (`eval/`) provides an empirical assessment of extraction performance against CISA/NCSC advisories: a human-reviewed tuning set and an AI-assisted held-out set (see provenance below):
 
@@ -291,3 +424,42 @@ Recall is 1.000 in every column (closed world, see Limitation 9).
 - A second post-hoc pass (Oct 2026: bare service-root URLs on file-sharing platforms, `slip.io` apex) removes the last 3 false positives and gives 1.000 on this set. It is even more optimistic for the same reason and must not be quoted as a result.
 - Original 3-report tuning set after both fixes: micro P/R/F1 = 1.000 / 1.000 / 1.000 (no regression).
 
+## Behavior-mapping evaluation
+
+Committed mapping results live under `eval/results/dev/` and
+`eval/results/demo/`, including threshold analysis, per-technique metrics,
+confusion matrices, predictions, and threshold curves. At the production
+threshold of **0.40**, the committed threshold tables report:
+
+| Split | Coverage | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Dev | 0.609 | 0.462 | 0.500 | 0.480 |
+| Demo | 0.612 | 0.293 | 0.545 | 0.381 |
+
+These are small, curated evaluation splits, not a claim of production-grade
+ATT&CK classification. The mapping is intentionally limited to 39 techniques
+and abstains below threshold, so out-of-scope behavior should remain unmapped
+rather than being forced into the nearest technique.
+
+`eval/mapping_eval.py` expects local labeled candidate files under
+`data/labeling/` (for example `data/labeling/dev_candidates_labeled.csv`),
+which are not committed. The committed CSV/PNG results can be inspected
+directly, but regenerating them from a clean clone requires restoring those
+local labeling inputs first.
+
+## Current limitations
+
+- Behavior mappings are cached in browser `localStorage`, not persisted by
+  the backend behavior endpoint.
+- ATT&CK coverage is a curated 39-technique subset, not the full ATT&CK
+  matrix.
+- Dynamic Gemini/AI-summary generation is not implemented in the backend.
+- PostgreSQL can be selected with `DATABASE_URL`, but pgvector and Alembic
+  migrations are not used by the current code.
+- Scanned/image-only PDFs require OCR, which is not included.
+- Docker and production deployment configuration are not included.
+- The in-memory rate limiter is per-process and resets on restart.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).
